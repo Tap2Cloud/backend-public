@@ -59,8 +59,8 @@ class UserEmailTokenService:
         """Emails a new code; returns the token for /verify (same one until used or expired)."""
         config = self.app.config
         key = EMAIL_VERIFICATION_KEY.format(email=user.email)
-        await self._check_send_allowed(key)
         try:
+            await self._check_send_allowed(key)
             await self._start_cooldown(EMAIL_VERIFICATION_COOLDOWN_KEY.format(email=user.email))
         except TooManyRequestsError as error:
             # a code went out moments ago: hand back its token too, so the code page still opens.
