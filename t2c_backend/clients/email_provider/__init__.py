@@ -35,16 +35,13 @@ class EmailProvider:
         attachments: list = None,
         metadata: dict[str, str] | None = None,
         idempotency_key: str | None = None,
-        project_id: int | None = None,
-        from_name: str | None = None,
     ):
         try:
             return self.client.emails.send(
                 from_email=Config().SENDER_EMAIL,
-                from_name=from_name,
+                from_name=Config().SENDER_NAME or None,
                 to=to,
                 template_slug=template_slug,
-                project_id=project_id,
                 substitution_data=tags,
                 attachments=attachments,
                 metadata=metadata,

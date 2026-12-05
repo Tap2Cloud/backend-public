@@ -11,8 +11,6 @@ class EmailProvider:
         attachments: list = None,
         metadata: dict[str, str] | None = None,
         idempotency_key: str | None = None,
-        project_id: int | None = None,
-        from_name: str | None = None,
     ):
         email = {
             "to": to,
@@ -21,8 +19,6 @@ class EmailProvider:
             "attachments": attachments,
             "metadata": metadata,
             "idempotency_key": idempotency_key,
-            "project_id": project_id,
-            "from_name": from_name,
         }
         self.sent_emails.append(email)
         return email
