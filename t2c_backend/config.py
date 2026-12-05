@@ -56,6 +56,11 @@ class Config(BaseSettings):
     USER_EMAIL_CODE_EXPIRY_MINUTES: int
     USER_EMAIL_CODE_MAX_ATTEMPTS: int
     USER_EMAIL_CODE_RESEND_COOLDOWN_SECONDS: int
+    # Code mails allowed per email and flow in 24h; the resend cooldown alone allows ~1,440.
+    USER_EMAIL_CODE_MAX_DAILY_MAILS: int = 20
+    # Wrong codes allowed per email and flow in 24h, across all resends. Without it, asking for a
+    # new code every cooldown allows ~7,200 guesses a day at a 6-digit code.
+    USER_EMAIL_CODE_MAX_DAILY_FAILURES: int = 20
 
     @property
     def project_root_path(self):

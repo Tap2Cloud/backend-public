@@ -5,8 +5,6 @@ from fastapi.testclient import TestClient
 from t2c_backend.services.user_email_token import (
     EMAIL_VERIFICATION_COOLDOWN_KEY,
     FORGOT_PASSWORD_COOLDOWN_KEY,
-    MAX_DAILY_CODE_FAILURES,
-    MAX_DAILY_CODE_MAILS,
 )
 from t2c_backend.tests.utils.misc import get_sent_code
 
@@ -270,7 +268,7 @@ def test_reset_password(client: TestClient, second_user_data):
 def test_verify_forgot_password_code_daily_failure_limit(client: TestClient, second_user_data):
     email = second_user_data["credentials"]["email"]
 
-    for _ in range(MAX_DAILY_CODE_FAILURES):
+    for _ in range(client.app.config.USER_EMAIL_CODE_MAX_DAILY_FAILURES):
         response = client.post(FORGOT_PASSWORD_VERIFY_URL, json={"email": email, "code": "000000"})
         assert response.status_code == 400
 
@@ -290,7 +288,7 @@ def test_generate_forgot_password_code_daily_mail_limit(
 ):
     email = second_user_data["credentials"]["email"]
 
-    for _ in range(MAX_DAILY_CODE_MAILS):
+    for _ in range(client.app.config.USER_EMAIL_CODE_MAX_DAILY_MAILS):
         generate_forgot_password_code(client, email)
         # skip the resend cooldown so the next request counts toward the daily limit
         redis_client.delete(FORGOT_PASSWORD_COOLDOWN_KEY.format(email=email))

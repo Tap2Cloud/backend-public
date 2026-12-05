@@ -25,11 +25,6 @@ EMAIL_VERIFICATION_COOLDOWN_KEY = "email_verification_cooldown:{email}"
 FORGOT_PASSWORD_KEY = "forgot_password:{email}"
 FORGOT_PASSWORD_COOLDOWN_KEY = "forgot_password_cooldown:{email}"
 
-# Wrong codes allowed per email and flow in 24h, across all resends. Without it, asking for a
-# new code every cooldown allows ~7,200 guesses a day at a 6-digit code.
-MAX_DAILY_CODE_FAILURES = 20
-# Code mails allowed per email and flow in 24h; the resend cooldown alone allows ~1,440.
-MAX_DAILY_CODE_MAILS = 20
 DAY_SECONDS = 24 * 60 * 60
 
 
@@ -273,7 +268,8 @@ class UserEmailTokenService:
     async def _check_not_blocked(self, key: str) -> None:
         redis = self.app.clients.redis.client
         failures_key = f"{key}:failures"
-        if int(await redis.get(failures_key) or 0) >= MAX_DAILY_CODE_FAILURES:
+        limit = self.app.config.USER_EMAIL_CODE_MAX_DAILY_FAILURES
+        if int(await redis.get(failures_key) or 0) >= limit:
             raise TooManyRequestsError(
                 "Too many wrong codes, please try again later",
                 retry_after=max(await redis.ttl(failures_key), 1),
@@ -283,7 +279,7 @@ class UserEmailTokenService:
         await self._check_not_blocked(key)
         redis = self.app.clients.redis.client
         sent_key = f"{key}:sent"
-        if int(await redis.get(sent_key) or 0) >= MAX_DAILY_CODE_MAILS:
+        if int(await redis.get(sent_key) or 0) >= self.app.config.USER_EMAIL_CODE_MAX_DAILY_MAILS:
             raise TooManyRequestsError(
                 "Too many codes requested, please try again later",
                 retry_after=max(await redis.ttl(sent_key), 1),
@@ -293,7 +289,7 @@ class UserEmailTokenService:
         redis = self.app.clients.redis.client
         sent_key = f"{key}:sent"
         sent = await redis.incr(sent_key)
-        if sent == 1 or sent == MAX_DAILY_CODE_MAILS:
+        if sent == 1 or sent == self.app.config.USER_EMAIL_CODE_MAX_DAILY_MAILS:
             await redis.expire(sent_key, DAY_SECONDS)
 
     async def _match_code(self, key: str, code: str) -> None:
