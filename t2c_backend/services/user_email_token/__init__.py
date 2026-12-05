@@ -77,8 +77,6 @@ class UserEmailTokenService:
                 "expiry_minutes": config.USER_EMAIL_CODE_EXPIRY_MINUTES,
                 "action_url": verification_page_url,
                 "template_slug": template.template_slug,
-                "project_id": template.project_id,
-                "from_name": template.from_name,
             },
         )
         await self._count_sent(key)
@@ -97,24 +95,21 @@ class UserEmailTokenService:
                     frontend_url
                 ),
                 "template_slug": template.template_slug,
-                "project_id": template.project_id,
-                "from_name": template.from_name,
             },
         )
 
     async def get_email_template(
         self, template_type: EmailTemplateType, language: Language
     ) -> EmailTemplate:
-        environment = self.app.config.ENVIRONMENT
         template = await self.email_template_repository.get_one_or_none(
-            type=template_type, language=language, environment=environment
+            type=template_type, language=language
         )
         if not template and language != Language.en:
             template = await self.email_template_repository.get_one_or_none(
-                type=template_type, language=Language.en, environment=environment
+                type=template_type, language=Language.en
             )
         if not template:
-            raise EmailProviderError(f"No '{template_type}' email template for '{environment}'")
+            raise EmailProviderError(f"No '{template_type}' email template")
         return template
 
     async def resend_verification_code(
@@ -195,8 +190,6 @@ class UserEmailTokenService:
                 "code": code,
                 "expiry_minutes": config.USER_EMAIL_CODE_EXPIRY_MINUTES,
                 "template_slug": template.template_slug,
-                "project_id": template.project_id,
-                "from_name": template.from_name,
             },
         )
         await self._count_sent(key)

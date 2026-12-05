@@ -15,15 +15,11 @@ def verification_mail(
     expiry_minutes: int,
     action_url: str,
     template_slug: str,
-    project_id: int | None,
-    from_name: str | None,
 ) -> None:
     correlation_id = self.request.id
     self.app.fast_app.clients.email_provider.send_email(
         to=[user_email],
         template_slug=template_slug,
-        project_id=project_id,
-        from_name=from_name,
         tags={
             "first_name": first_name,
             "user_email": user_email,
@@ -49,15 +45,11 @@ def welcome_mail(
     company_name: str,
     action_url: str,
     template_slug: str,
-    project_id: int,
-    from_name: str,
 ) -> None:
     correlation_id = self.request.id
     self.app.fast_app.clients.email_provider.send_email(
         to=[user_email],
         template_slug=template_slug,
-        project_id=project_id,
-        from_name=from_name,
         tags={
             "first_name": first_name,
             "company_name": company_name,
@@ -81,15 +73,11 @@ def forgot_password_mail(
     code: str,
     expiry_minutes: int,
     template_slug: str,
-    project_id: int,
-    from_name: str,
 ) -> None:
     correlation_id = self.request.id
     self.app.fast_app.clients.email_provider.send_email(
         to=[user_email],
         template_slug=template_slug,
-        project_id=project_id,
-        from_name=from_name,
         tags={
             "first_name": first_name,
             "user_email": user_email,
