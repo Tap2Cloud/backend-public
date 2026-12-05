@@ -55,11 +55,7 @@ def upgrade() -> None:
     # The JSON holds every environment's slugs; this database only needs its own.
     environment = Config().ENVIRONMENT
     with open("data/email_templates.json") as f:
-        templates = [
-            {"type": t["type"], "language": t["language"], "template_slug": t["template_slug"]}
-            for t in json.load(f)
-            if t["environment"] == environment
-        ]
+        templates = [t for t in json.load(f) if t["environment"] == environment]
 
     op.bulk_insert(email_templates, templates)
 
