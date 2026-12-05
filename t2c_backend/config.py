@@ -58,6 +58,7 @@ class Config(BaseSettings):
     USER_EMAIL_CODE_RESEND_COOLDOWN_SECONDS: int
     USER_EMAIL_CODE_MAX_DAILY_MAILS: int = 20
     USER_EMAIL_CODE_MAX_DAILY_FAILURES: int = 20
+    EMAIL_BLOCK_SECONDS: int = 24 * 60 * 60
 
     @property
     def project_root_path(self):

@@ -25,8 +25,6 @@ EMAIL_VERIFICATION_COOLDOWN_KEY = "email_verification_cooldown:{email}"
 FORGOT_PASSWORD_KEY = "forgot_password:{email}"
 FORGOT_PASSWORD_COOLDOWN_KEY = "forgot_password_cooldown:{email}"
 
-DAY_SECONDS = 24 * 60 * 60
-
 
 class UserEmailTokenService:
     _model = UserEmailToken
@@ -261,7 +259,7 @@ class UserEmailTokenService:
             await self._match_code(key, code)
         except BadRequestError:
             if await redis.incr(failures_key) == 1:
-                await redis.expire(failures_key, DAY_SECONDS)
+                await redis.expire(failures_key, self.app.config.EMAIL_BLOCK_SECONDS)
             raise
         await redis.delete(failures_key)
 
@@ -290,7 +288,7 @@ class UserEmailTokenService:
         sent_key = f"{key}:sent"
         sent = await redis.incr(sent_key)
         if sent == 1 or sent == self.app.config.USER_EMAIL_CODE_MAX_DAILY_MAILS:
-            await redis.expire(sent_key, DAY_SECONDS)
+            await redis.expire(sent_key, self.app.config.EMAIL_BLOCK_SECONDS)
 
     async def _match_code(self, key: str, code: str) -> None:
         redis = self.app.clients.redis.client
