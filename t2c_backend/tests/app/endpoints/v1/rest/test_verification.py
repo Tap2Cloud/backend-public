@@ -275,11 +275,13 @@ def test_verify_forgot_password_code_daily_failure_limit(client: TestClient, sec
     response = client.post(FORGOT_PASSWORD_VERIFY_URL, json={"email": email, "code": "000000"})
     assert response.status_code == 429
     assert response.json()["msg"] == "Too many wrong codes, please try again later"
+    assert response.json()["errorCode"] == "EMAIL_LIMIT_REACHED"
 
     # a blocked email can't request a new code either
     response = client.post(FORGOT_PASSWORD_GENERATE_URL, json={"email": email})
     assert response.status_code == 429
     assert response.json()["msg"] == "Too many wrong codes, please try again later"
+    assert response.json()["errorCode"] == "EMAIL_LIMIT_REACHED"
 
 
 @pytest.mark.order(after="test_verify_forgot_password_code_daily_failure_limit")
@@ -296,3 +298,4 @@ def test_generate_forgot_password_code_daily_mail_limit(
     response = client.post(FORGOT_PASSWORD_GENERATE_URL, json={"email": email})
     assert response.status_code == 429
     assert response.json()["msg"] == "Too many codes requested, please try again later"
+    assert response.json()["errorCode"] == "EMAIL_LIMIT_REACHED"

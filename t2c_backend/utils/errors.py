@@ -70,11 +70,14 @@ class EmailNotVerifiedError(ApplicationError):
 
 
 class TooManyRequestsError(ApplicationError):
-    def __init__(self, msg: str, retry_after: int | None = None) -> None:
+    def __init__(
+        self,
+        msg: str,
+        retry_after: int | None = None,
+        error_code: ErrorMessageCodes = ErrorMessageCodes.TOO_MANY_REQUESTS,
+    ) -> None:
         errors = [{"retryAfter": retry_after}] if retry_after is not None else None
-        super().__init__(
-            msg, error_code=ErrorMessageCodes.TOO_MANY_REQUESTS, status_code=429, errors=errors
-        )
+        super().__init__(msg, error_code=error_code, status_code=429, errors=errors)
 
 
 class EmailProviderError(ApplicationError):

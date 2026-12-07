@@ -24,6 +24,7 @@ class ErrorMessageCodes(enum.StrEnum):
     TOKEN_EXPIRED = "TOKEN_EXPIRED"
     EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED"
     TOO_MANY_REQUESTS = "TOO_MANY_REQUESTS"
+    EMAIL_LIMIT_REACHED = "EMAIL_LIMIT_REACHED"
 
 
 class TokenType(enum.IntEnum):

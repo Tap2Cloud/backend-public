@@ -9,7 +9,7 @@ from t2c_backend.clients.celery_app.tasks import (
 )
 from t2c_backend.core.repository import BaseRepository
 from t2c_backend.models import EmailTemplate, Organization, User, UserEmailToken
-from t2c_backend.utils.enums import EmailTemplateType, Language, TokenType
+from t2c_backend.utils.enums import EmailTemplateType, ErrorMessageCodes, Language, TokenType
 from t2c_backend.utils.errors import (
     AlreadyExistsError,
     BadRequestError,
@@ -264,6 +264,7 @@ class UserEmailTokenService:
             raise TooManyRequestsError(
                 "Too many wrong codes, please try again later",
                 retry_after=max(await redis.ttl(failures_key), 1),
+                error_code=ErrorMessageCodes.EMAIL_LIMIT_REACHED,
             )
 
     async def _check_send_allowed(self, key: str) -> None:
@@ -274,6 +275,7 @@ class UserEmailTokenService:
             raise TooManyRequestsError(
                 "Too many codes requested, please try again later",
                 retry_after=max(await redis.ttl(sent_key), 1),
+                error_code=ErrorMessageCodes.EMAIL_LIMIT_REACHED,
             )
 
     async def _count_sent(self, key: str) -> None:
