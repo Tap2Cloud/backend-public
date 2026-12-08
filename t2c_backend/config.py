@@ -54,6 +54,17 @@ class Config(BaseSettings):
     FRONTEND_URL: AnyHttpUrl
     BACKEND_URL: AnyHttpUrl
 
+    USER_FORGOT_PASSWORD_TOKEN_EXPIRY_HOURS: int
+    # unused /verify?token=… links stop working after this; sign-in or resend sends a new one
+    USER_EMAIL_VERIFICATION_TOKEN_EXPIRY_DAYS: int
+
+    USER_EMAIL_CODE_EXPIRY_MINUTES: int
+    USER_EMAIL_CODE_MAX_ATTEMPTS: int
+    USER_EMAIL_CODE_RESEND_COOLDOWN_SECONDS: int
+    USER_EMAIL_CODE_MAX_DAILY_MAILS: int = 20
+    USER_EMAIL_CODE_MAX_DAILY_FAILURES: int = 20
+    EMAIL_BLOCK_SECONDS: int = 24 * 60 * 60
+
     @property
     def project_root_path(self):
         project_root_path = os.path.dirname(os.path.realpath(__file__))

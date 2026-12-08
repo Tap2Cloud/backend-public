@@ -14,6 +14,7 @@ def test_create_organization_with_location(
     organization,
     container,
     product_pass_type_container,
+    user_data,
 ):
     response = authenticated_client.post(
         "/api/v1/organization",
@@ -30,6 +31,10 @@ def test_create_organization_with_location(
     container["organization_id"] = response.json()["id"]
 
     assert response.status_code == 200
+
+    mail = authenticated_client.app.clients.email_provider.sent_emails[-1]
+    assert mail["to"] == [user_data["credentials"]["email"]]
+    assert mail["tags"]["company_name"] == organization["name"]
 
 
 @pytest.mark.order(after="test_create_organization_with_location")

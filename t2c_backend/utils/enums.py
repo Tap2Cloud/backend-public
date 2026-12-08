@@ -22,6 +22,8 @@ class ErrorMessageCodes(enum.StrEnum):
     SERVER_ERROR = "SERVER_ERROR"
     BAD_REQUEST = "BAD_REQUEST"
     TOKEN_EXPIRED = "TOKEN_EXPIRED"
+    EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED"
+    TOO_MANY_REQUESTS = "TOO_MANY_REQUESTS"
 
 
 class TokenType(enum.IntEnum):
@@ -105,6 +107,7 @@ class DocumentStatus(enum.StrEnum):
     released = "released"
     pending = "pending"
     rejected = "rejected"
+    approved = "approved"
 
 
 class DocumentType(enum.StrEnum):
@@ -112,6 +115,7 @@ class DocumentType(enum.StrEnum):
     inspection = "inspection"
     typeplate = "typeplate"
     declaration_file = "declaration_file"
+    declaration_of_conformity = "declaration_of_conformity"
 
 
 class Status(enum.StrEnum):
@@ -188,3 +192,14 @@ class Gs1Standards(enum.StrEnum):
 class Scheme(enum.StrEnum):
     GTIN = "GTIN"
     GIAI = "GIAI"
+
+
+class EmailTemplateType(enum.StrEnum):
+    verify_email = "verify_email"
+    welcome = "welcome"
+    forgot_password = "forgot_password"
+    invite = "invite"
+    account_unblocked = "account_unblocked"
+
+    def __str__(self) -> str:
+        return self.value

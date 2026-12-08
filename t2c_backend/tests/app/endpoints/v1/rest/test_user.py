@@ -15,6 +15,7 @@ def test_update_user_profile(
             "email": user_data["credentials"]["email"],
             "firstName": user_data["basics"]["firstName"],
             "lastName": user_data["basics"]["lastName"],
+            "language": user_data["basics"]["language"],
         },
         files=[("picture", ("file", fake.image(), "application/octet-stream"))],
     )
@@ -34,6 +35,7 @@ def test_update_user_profile_with_unauthenticated_client(
             "email": user_data["credentials"]["email"],
             "lastName": user_data["basics"]["lastName"],
             "firstName": user_data["basics"]["firstName"],
+            "language": user_data["basics"]["language"],
         },
         files=[("picture", ("file", fake.image(), "application/octet-stream"))],
     )
@@ -52,6 +54,7 @@ def test_update_user_profile_with_updated_data(
             "email": fake.email(),
             "lastName": fake.last_name(),
             "firstName": fake.first_name(),
+            "language": "de",
         },
         files=[("picture", ("file", fake.image(), "application/octet-stream"))],
     )
@@ -71,6 +74,7 @@ def test_update_user_profile_without_image(
             "email": user_data["credentials"]["email"],
             "lastName": user_data["basics"]["lastName"],
             "firstName": user_data["basics"]["firstName"],
+            "language": user_data["basics"]["language"],
         },
     )
 

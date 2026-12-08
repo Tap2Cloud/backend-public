@@ -6,10 +6,18 @@ from typing import Any
 
 import alembic.config
 import pytest
+import redis
 from faker import Faker
 from fastapi.testclient import TestClient
 
+import t2c_backend.main as t2c_main
 from t2c_backend.main import CustomFastAPI
+from t2c_backend.services.user_email_token import (
+    EMAIL_VERIFICATION_COOLDOWN_KEY,
+    EMAIL_VERIFICATION_KEY,
+    FORGOT_PASSWORD_COOLDOWN_KEY,
+    FORGOT_PASSWORD_KEY,
+)
 from t2c_backend.tests.utils.misc import Pagination
 from t2c_backend.utils.enums import (
     AssetStatus,
@@ -19,6 +27,17 @@ from t2c_backend.utils.enums import (
     TaskType,
 )
 from t2c_backend.utils.misc import gtin_check_digit
+
+# Clients are created when `app` is first accessed, so the fake email client has to replace
+# the real one in initial_clients before that. The real Lettr client is then never created.
+t2c_main.initial_clients[t2c_main.initial_clients.index("t2c_backend.clients.email_provider")] = (
+    "t2c_backend.tests.fakes.clients.email_provider"
+)
+app = t2c_main.app
+
+# Run celery tasks inline instead of sending them to the broker, so the mail tasks
+# call the fake email client and no broker or worker is needed.
+app.clients.celery_app.celery.conf.update(task_always_eager=True, task_eager_propagates=True)
 
 
 @pytest.fixture(scope="session")
@@ -39,7 +58,7 @@ def user_data_factory(fake: Faker):
             "credentials": {
                 "email": fake.email(),
                 "password": fake.password(
-                    length=12,
+                    length=16,
                     special_chars=True,
                     digits=True,
                     upper_case=True,
@@ -49,6 +68,7 @@ def user_data_factory(fake: Faker):
             "basics": {
                 "firstName": fake.first_name(),
                 "lastName": fake.last_name(),
+                "language": "en",
             },
         }
 
@@ -63,6 +83,27 @@ def user_data(user_data_factory) -> dict[str, dict[str, str]]:
 @pytest.fixture(scope="session")
 def second_user_data(user_data_factory):
     return user_data_factory()
+
+
+@pytest.fixture(scope="session")
+def redis_client() -> redis.Redis:
+    """Sync client on the same Redis the app uses, for test setup and cleanup."""
+    return redis.Redis.from_url(app.config.REDIS_URL)
+
+
+@pytest.fixture(autouse=True)
+def clear_email_code_keys(redis_client, user_data, second_user_data):
+    """Deletes the test users' email code keys from Redis after every test."""
+    yield
+    keys = []
+    for email in (user_data["credentials"]["email"], second_user_data["credentials"]["email"]):
+        for code_key, cooldown_key in (
+            (EMAIL_VERIFICATION_KEY, EMAIL_VERIFICATION_COOLDOWN_KEY),
+            (FORGOT_PASSWORD_KEY, FORGOT_PASSWORD_COOLDOWN_KEY),
+        ):
+            key = code_key.format(email=email)
+            keys += [key, f"{key}:sent", f"{key}:failures", cooldown_key.format(email=email)]
+    redis_client.delete(*keys)
 
 
 @pytest.fixture(scope="function")

@@ -6,15 +6,29 @@ from calendar import timegm
 from datetime import UTC, datetime, tzinfo
 from inspect import isawaitable
 from typing import Annotated
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import tomlkit
-from pydantic import Field
+from fastapi import Form, Request
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, Field, ValidationError
+from starlette.datastructures import UploadFile
 
 from t2c_backend.core.db.session import get_session_context
 from t2c_backend.schemas.v1.asset_pass import ResolvedRef
 from t2c_backend.utils.enums import Gs1Standards, Scheme
 from t2c_backend.utils.errors import BadRequestError
+
+
+def get_frontend_url(request: Request) -> str:
+    for header in ("origin", "referer"):
+        value = request.headers.get(header)
+        if value:
+            parsed = urlparse(value)
+            if parsed.scheme and parsed.netloc:
+                return f"{parsed.scheme}://{parsed.netloc}"
+    return str(request.app.config.FRONTEND_URL)
 
 
 async def maybe_coroutine(func, *args, **kwargs):
@@ -225,3 +239,25 @@ def interpret(gs1_path: str) -> ResolvedRef:
         return ResolvedRef(scheme=Scheme.GIAI, token=primary_value)
 
     raise BadRequestError(f"unsupported primary identifier '{primary_ai}'")
+
+
+FORM_JSON_MODELS: dict[str, type[BaseModel]] = {}
+
+
+def form_json(model: type[BaseModel], **kwargs):
+    FORM_JSON_MODELS[model.__name__] = model
+    return Form(..., json_schema_extra={"x-form-json": model.__name__}, **kwargs)
+
+
+def parse_form_model[T: BaseModel](model: type[T], value: str | UploadFile, field: str) -> T:
+    if isinstance(value, UploadFile):
+        value = value.file.read().decode()
+    try:
+        return model.model_validate(value)
+    except ValidationError as e:
+        raise RequestValidationError(
+            [
+                {**error, "loc": ("body", field, *error["loc"])}
+                for error in e.errors(include_url=False, include_input=False)
+            ]
+        ) from e

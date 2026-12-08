@@ -34,7 +34,7 @@ from t2c_backend.schemas.v1.asset_type import (
 from t2c_backend.schemas.v1.asset_type_category import DisplayAssetTypeCategory
 from t2c_backend.schemas.v1.typeplates import TypeplateImageRequest
 from t2c_backend.utils.enums import DocumentFor, InputType, SortBy
-from t2c_backend.utils.errors import AlreadyExistsError, NotFoundError
+from t2c_backend.utils.errors import AlreadyExistsError, BadRequestError, NotFoundError
 
 
 class AssetTypeService:
@@ -79,6 +79,20 @@ class AssetTypeService:
         duplicate = await self.repository.execute(select(exists(query)))
         return bool(duplicate.scalar())
 
+    async def unique_document_names(self, documents: list[UploadFile], field: str) -> None:
+        seen = set()
+        duplicates = set()
+        for document in documents or []:
+            if document.filename in seen:
+                duplicates.add(document.filename)
+            seen.add(document.filename)
+        if duplicates:
+            duplicates = sorted(duplicates)
+            raise BadRequestError(
+                f"Documents uploaded more than once: {', '.join(duplicates)}",
+                errors=[{"field": field, "documents": duplicates}],
+            )
+
     async def create_asset_type(
         self,
         user_id: int,
@@ -100,6 +114,7 @@ class AssetTypeService:
         if not asset_type_form:
             raise NotFoundError(msg="Asset type category not found")
 
+        await self.unique_document_names(instruction_manuals, "instruction_manuals")
         errors = []
         if await self.is_name_taken(
             name=asset_type_data.get("name"),
@@ -536,6 +551,18 @@ class AssetTypeService:
 
         if not asset_type:
             raise NotFoundError("Asset type not found")
+
+        await self.unique_document_names(documents, "documents")
+        new_names = {doc.filename for doc in documents or []}
+        existing = sorted({d.name for d in asset_type.documents if d.name in new_names})
+        if existing:
+            names = ", ".join(f"'{name}'" for name in existing)
+            raise AlreadyExistsError(
+                f"Documents {names} already exist for this asset type"
+                if len(existing) > 1
+                else f"Document {names} already exists for this asset type",
+                errors=[{"field": "documents", "documents": existing}],
+            )
 
         new_db_documents = []
         new_documents = []
