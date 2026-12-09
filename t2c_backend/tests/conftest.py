@@ -211,7 +211,7 @@ def asset_type_category_field(fake: Faker) -> dict[str, str | bool | int | Input
         "fieldIsRequired": True,
         "fieldOrder": fake.random_int(min=1),
         "fieldType": InputType.text,
-        "fieldGroupId": fake.random_int(min=1, max=9),
+        "fieldGroupId": fake.random_int(min=1, max=7),
         "options": [],
     }
 
@@ -226,7 +226,7 @@ def asset_type_category_fields(fake: Faker) -> list[dict]:
             "fieldIsRequired": True,
             "fieldOrder": fake.random_int(min=1),
             "fieldType": InputType.text,
-            "fieldGroupId": fake.random_int(min=1, max=9),
+            "fieldGroupId": fake.random_int(min=1, max=7),
             "options": [],
         },
         {
@@ -236,7 +236,7 @@ def asset_type_category_fields(fake: Faker) -> list[dict]:
             "fieldIsRequired": fake.boolean(),
             "fieldOrder": fake.random_int(min=1),
             "fieldType": InputType.text,
-            "fieldGroupId": fake.random_int(min=1, max=9),
+            "fieldGroupId": fake.random_int(min=1, max=7),
             "options": [],
         },
     ]
