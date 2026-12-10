@@ -39,7 +39,9 @@ def upgrade() -> None:
     with open("data/asset_type_category_group.json") as f:
         new_groups = json.load(f)
 
-    # 1. Move every field to its new group.
+    # 1. Move every field to its new group. Only while the old layout is still
+    # there (group 9 exists only in it): after a downgrade and a second upgrade,
+    # the fields are already in the new groups and must not be moved again.
     op.execute(
         """
         UPDATE asset_type_category_fields
@@ -54,6 +56,7 @@ def upgrade() -> None:
             WHEN 9 THEN 7   -- Temperature conditions   -> Performance & Durability
             ELSE asset_type_category_group_id
         END
+        WHERE EXISTS (SELECT 1 FROM asset_type_category_group WHERE id = 9)
         """
     )
 
