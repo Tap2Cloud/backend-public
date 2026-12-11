@@ -1,47 +1,37 @@
 [
   {
     "id": 1,
-    "name": "General information",
+    "name": "General Information",
     "order": 1
   },
   {
     "id": 2,
-    "name": "Material and composition",
+    "name": "Compliance, Markings & Certificates",
     "order": 2
   },
   {
     "id": 3,
-    "name": "Capacity",
+    "name": "Carbon Footprint",
     "order": 3
   },
   {
     "id": 4,
-    "name": "Energy",
+    "name": "Supply Chain Due Diligence",
     "order": 4
   },
   {
     "id": 5,
-    "name": "Power capability",
+    "name": "Materials & Composition",
     "order": 5
   },
   {
     "id": 6,
-    "name": "Round trip energy efficiency and self-discharge",
+    "name": "Circular Economy & Resource Efficiency",
     "order": 6
   },
   {
     "id": 7,
-    "name": "Carbon footprint",
+    "name": "Performance & Durability",
     "order": 7
-  },
-  {
-    "id": 8,
-    "name": "Battery lifetime",
-    "order": 8
-  },
-  {
-    "id": 9,
-    "name": "Temperature conditions",
-    "order": 9
   }
 ]

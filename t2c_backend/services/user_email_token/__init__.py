@@ -25,11 +25,6 @@ EMAIL_VERIFICATION_COOLDOWN_KEY = "email_verification_cooldown:{email}"
 FORGOT_PASSWORD_KEY = "forgot_password:{email}"
 FORGOT_PASSWORD_COOLDOWN_KEY = "forgot_password_cooldown:{email}"
 
-# Wrong codes allowed per email and flow in 24h, across all resends. Without it, asking for a
-# new code every cooldown allows ~7,200 guesses a day at a 6-digit code.
-MAX_DAILY_CODE_FAILURES = 20
-DAY_SECONDS = 24 * 60 * 60
-
 
 class UserEmailTokenService:
     _model = UserEmailToken
@@ -56,7 +51,9 @@ class UserEmailTokenService:
     async def send_verification_code(self, user: User, frontend_url: str) -> str:
         """Emails a new code; returns the token for /verify (same one until used or expired)."""
         config = self.app.config
+        key = EMAIL_VERIFICATION_KEY.format(email=user.email)
         try:
+            await self._check_send_allowed(key)
             await self._start_cooldown(EMAIL_VERIFICATION_COOLDOWN_KEY.format(email=user.email))
         except TooManyRequestsError as error:
             # a code went out moments ago: hand back its token too, so the code page still opens.
@@ -65,7 +62,7 @@ class UserEmailTokenService:
             raise
         template = await self.get_email_template(EmailTemplateType.verify_email, user.language)
         record = await self._get_or_create_token(user, TokenType.EmailVerificationToken)
-        code = await self._store_code(EMAIL_VERIFICATION_KEY.format(email=user.email))
+        code = await self._store_code(key)
 
         verification_page_url = (
             self.app.services.authentication.create_link_for_user_email_verification(
@@ -80,10 +77,9 @@ class UserEmailTokenService:
                 "expiry_minutes": config.USER_EMAIL_CODE_EXPIRY_MINUTES,
                 "action_url": verification_page_url,
                 "template_slug": template.template_slug,
-                "project_id": template.project_id,
-                "from_name": template.from_name,
             },
         )
+        await self._count_sent(key)
         return record.user_token
 
     async def send_welcome_mail(
@@ -99,24 +95,21 @@ class UserEmailTokenService:
                     frontend_url
                 ),
                 "template_slug": template.template_slug,
-                "project_id": template.project_id,
-                "from_name": template.from_name,
             },
         )
 
     async def get_email_template(
         self, template_type: EmailTemplateType, language: Language
     ) -> EmailTemplate:
-        environment = self.app.config.ENVIRONMENT
         template = await self.email_template_repository.get_one_or_none(
-            type=template_type, language=language, environment=environment
+            type=template_type, language=language
         )
         if not template and language != Language.en:
             template = await self.email_template_repository.get_one_or_none(
-                type=template_type, language=Language.en, environment=environment
+                type=template_type, language=Language.en
             )
         if not template:
-            raise EmailProviderError(f"No '{template_type}' email template for '{environment}'")
+            raise EmailProviderError(f"No '{template_type}' email template")
         return template
 
     async def resend_verification_code(
@@ -180,14 +173,16 @@ class UserEmailTokenService:
         return record
 
     async def send_forgot_password_code(self, email: str) -> None:
-        await self._start_cooldown(FORGOT_PASSWORD_COOLDOWN_KEY.format(email=email))
         user = await self.app.services.user_service.repository.get_one_or_none(email=email)
         if not user:
-            return
+            raise NotFoundError("Email not registered")
+        key = FORGOT_PASSWORD_KEY.format(email=user.email)
+        await self._check_send_allowed(key)
+        await self._start_cooldown(FORGOT_PASSWORD_COOLDOWN_KEY.format(email=user.email))
 
         config = self.app.config
         template = await self.get_email_template(EmailTemplateType.forgot_password, user.language)
-        code = await self._store_code(FORGOT_PASSWORD_KEY.format(email=user.email))
+        code = await self._store_code(key)
         forgot_password_mail.apply_async(
             kwargs={
                 "user_email": user.email,
@@ -195,10 +190,9 @@ class UserEmailTokenService:
                 "code": code,
                 "expiry_minutes": config.USER_EMAIL_CODE_EXPIRY_MINUTES,
                 "template_slug": template.template_slug,
-                "project_id": template.project_id,
-                "from_name": template.from_name,
             },
         )
+        await self._count_sent(key)
 
     async def verify_forgot_password_code(self, email: str, code: str) -> str:
         await self._check_code(FORGOT_PASSWORD_KEY.format(email=email), code)
@@ -252,23 +246,42 @@ class UserEmailTokenService:
     async def _check_code(self, key: str, code: str) -> None:
         await self._check_not_blocked(key)
 
+        redis = self.app.clients.redis.client
+        failures_key = f"{key}:failures"
         try:
             await self._match_code(key, code)
         except BadRequestError:
-            redis = self.app.clients.redis.client
-            failures_key = f"{key}:failures"
             if await redis.incr(failures_key) == 1:
-                await redis.expire(failures_key, DAY_SECONDS)
+                await redis.expire(failures_key, self.app.config.EMAIL_BLOCK_SECONDS)
             raise
+        await redis.delete(failures_key)
 
     async def _check_not_blocked(self, key: str) -> None:
         redis = self.app.clients.redis.client
         failures_key = f"{key}:failures"
-        if int(await redis.get(failures_key) or 0) >= MAX_DAILY_CODE_FAILURES:
+        limit = self.app.config.USER_EMAIL_CODE_MAX_DAILY_FAILURES
+        if int(await redis.get(failures_key) or 0) >= limit:
             raise TooManyRequestsError(
                 "Too many wrong codes, please try again later",
                 retry_after=max(await redis.ttl(failures_key), 1),
             )
+
+    async def _check_send_allowed(self, key: str) -> None:
+        await self._check_not_blocked(key)
+        redis = self.app.clients.redis.client
+        sent_key = f"{key}:sent"
+        if int(await redis.get(sent_key) or 0) >= self.app.config.USER_EMAIL_CODE_MAX_DAILY_MAILS:
+            raise TooManyRequestsError(
+                "Too many codes requested, please try again later",
+                retry_after=max(await redis.ttl(sent_key), 1),
+            )
+
+    async def _count_sent(self, key: str) -> None:
+        redis = self.app.clients.redis.client
+        sent_key = f"{key}:sent"
+        sent = await redis.incr(sent_key)
+        if sent == 1 or sent == self.app.config.USER_EMAIL_CODE_MAX_DAILY_MAILS:
+            await redis.expire(sent_key, self.app.config.EMAIL_BLOCK_SECONDS)
 
     async def _match_code(self, key: str, code: str) -> None:
         redis = self.app.clients.redis.client

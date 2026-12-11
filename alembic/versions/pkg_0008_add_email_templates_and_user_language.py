@@ -12,7 +12,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 
 from alembic import op
-from t2c_backend.utils.enums import ENVIRONMENT
+from t2c_backend.config import Config
 
 # revision identifiers, used by Alembic.
 revision: str = "pkg_0008"
@@ -33,34 +33,29 @@ def upgrade() -> None:
         sa.Column(
             "type",
             sa.Enum(
-                "verify_email", "welcome", "forgot_password", "invite", name="emailtemplatetype"
+                "verify_email",
+                "welcome",
+                "forgot_password",
+                "invite",
+                "account_unblocked",
+                name="emailtemplatetype",
             ),
             nullable=False,
         ),
         sa.Column("language", language_enum, nullable=False),
-        sa.Column(
-            "environment",
-            sa.Enum("TEST", "DEVELOPMENT", "STAGING", "PRODUCTION", name="environment"),
-            nullable=False,
-        ),
         sa.Column("template_slug", sa.Text(), nullable=False),
-        sa.Column("project_id", sa.BigInteger(), nullable=False),
-        sa.Column("from_name", sa.Text(), nullable=False),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint(
-            "type", "language", "environment", name="_type_language_environment_unique"
-        ),
+        sa.UniqueConstraint("type", "language", name="_type_language_unique"),
     )
     op.add_column(
         "users",
         sa.Column("language", language_enum, server_default="en", nullable=False),
     )
 
+    # The JSON holds every environment's slugs; this database only needs its own.
+    environment = Config().ENVIRONMENT
     with open("data/email_templates.json") as f:
-        templates = json.load(f)
-
-    for template in templates:
-        template["environment"] = ENVIRONMENT(template["environment"]).name
+        templates = [t for t in json.load(f) if t["environment"] == environment]
 
     op.bulk_insert(email_templates, templates)
 
