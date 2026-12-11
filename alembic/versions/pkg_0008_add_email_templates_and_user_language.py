@@ -59,6 +59,8 @@ def upgrade() -> None:
 
     op.bulk_insert(email_templates, templates)
 
+    op.execute("ALTER TYPE status ADD VALUE IF NOT EXISTS 'expired'")
+
 
 def downgrade() -> None:
     """Downgrade schema."""
