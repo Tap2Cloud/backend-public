@@ -122,6 +122,7 @@ class Status(enum.StrEnum):
     pending = "pending"
     accepted = "accepted"
     rejected = "rejected"
+    expired = "expired"
 
 
 class AssetStatus(enum.StrEnum):
