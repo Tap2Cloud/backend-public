@@ -1,7 +1,7 @@
 """add_gtin
 
-Revision ID: pkg_0009
-Revises: pkg_0008
+Revision ID: pkg_0010
+Revises: pkg_0009
 Create Date: 2026-07-08 17:41:02.286301
 
 """
@@ -13,8 +13,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "pkg_0009"
-down_revision: str | Sequence[str] | None = "pkg_0008"
+revision: str = "pkg_0010"
+down_revision: str | Sequence[str] | None = "pkg_0009"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
