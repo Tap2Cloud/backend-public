@@ -29,7 +29,7 @@ from t2c_backend.schemas.v1.asset import (
 from t2c_backend.schemas.v1.asset_type_category import DisplayAssetTypeCategory
 from t2c_backend.utils.enums import AssetStatus, DocumentFor, InputType, SortBy
 from t2c_backend.utils.errors import AlreadyExistsError, BadRequestError, NotFoundError
-from t2c_backend.utils.misc import datetime_from_epoch, normalize_name
+from t2c_backend.utils.misc import datetime_from_epoch, generate_pass_id, normalize_name
 
 
 class AssetService:
@@ -65,11 +65,13 @@ class AssetService:
         if is_device_id_exists:
             raise AlreadyExistsError("Device ID already exists")
 
+        pass_id = generate_pass_id()
+        while await self.repository.exists(pass_id=pass_id):
+            pass_id = generate_pass_id()
+
         asset = Asset(
             device_id=asset_data.device_id,
-            pass_id=self.app.clients.cryptography_provider.encode(
-                f"{location.id}_{asset_data.device_id}"
-            ),
+            pass_id=pass_id,
             asset_type_id=asset_type.id,
             manufacturing_date=datetime_from_epoch(asset_data.manufacturing_date),
             location_id=location.id,
@@ -303,7 +305,9 @@ class AssetService:
             ],
         )
 
-    async def get_asset_pass_by_pass_id(self, pass_id: int, gtin: str | None):
+    async def get_asset_pass_by_pass_id(
+        self, pass_id: str, gtin: str | None, company_prefix: str | None = None
+    ):
         asset = await self.repository.get_one_or_none(
             pass_id=pass_id,
             options=[
@@ -339,6 +343,12 @@ class AssetService:
 
         if gtin and asset.asset_type.gtin != gtin:
             raise NotFoundError(f"No asset found for {gtin} gtin")
+
+        if company_prefix and asset.asset_type.gtin:
+            raise NotFoundError("No asset found")
+
+        if company_prefix and asset.location.organization.gs1_company_prefix != company_prefix:
+            raise NotFoundError(f"No asset found for {company_prefix} company prefix")
 
         return asset
 

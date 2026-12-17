@@ -1,10 +1,11 @@
 from fastapi import UploadFile
-from sqlalchemy import func
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import joinedload, make_transient_to_detached
 
 from t2c_backend.core.permissions import ALL_PERMISSIONS
 from t2c_backend.core.repository import BaseRepository
 from t2c_backend.models import (
+    Asset,
     Location,
     Organization,
     Role,
@@ -30,6 +31,7 @@ class OrganizationService:
         self,
         name: str,
         number: str | None,
+        gs1_company_prefix: str | None,
         product_pass_type: ProductPassType,
         logo: UploadFile,
         location_data: LocationCreateRequest,
@@ -67,6 +69,7 @@ class OrganizationService:
             Organization(
                 name=name,
                 number=number,
+                gs1_company_prefix=gs1_company_prefix,
                 logo=await Image.from_file(logo) if logo else None,
                 product_pass_type=product_pass_type,
             ),
@@ -97,6 +100,7 @@ class OrganizationService:
         organization_id: int,
         name: str | None,
         number: str | None,
+        gs1_company_prefix: str | None,
         logo: UploadFile | None,
     ):
         organization = await self.repository.get(
@@ -124,6 +128,24 @@ class OrganizationService:
 
             if is_organization_exists:
                 raise AlreadyExistsError(msg="Organization with this name already exists.")
+
+        if gs1_company_prefix is not None:
+            if (
+                organization.gs1_company_prefix is not None
+                and gs1_company_prefix != organization.gs1_company_prefix
+                and await self.repository.session.scalar(
+                    select(
+                        exists().where(
+                            Asset.location_id == Location.id,
+                            Location.organization_id == organization.id,
+                        )
+                    )
+                )
+            ):
+                raise BadRequestError(
+                    msg="GS1 Company Prefix can't be changed once the organization has assets."
+                )
+            organization.gs1_company_prefix = gs1_company_prefix
 
         update_fields = {
             "name": name,

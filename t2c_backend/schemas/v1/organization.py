@@ -9,6 +9,7 @@ class DisplayOrganization(BaseModel):
     id: int
     name: str
     number: str | None
+    gs1_company_prefix: str | None = Field(None, alias="gs1CompanyPrefix")
     logo: str | None
     created_at: int = Field(..., alias="createdAt")
 
@@ -20,6 +21,7 @@ class DisplayOrganization(BaseModel):
             id=organization.id,
             name=organization.name,
             number=organization.number,
+            gs1CompanyPrefix=organization.gs1_company_prefix,
             createdAt=datetime_to_epoch(organization.created_at),
             logo=organization.logo.get_string() if organization.logo is not None else None,
         )
@@ -30,6 +32,7 @@ class DisplayOrganization(BaseModel):
             id=organization_obj.id,
             name=organization_obj.name,
             number=organization_obj.number,
+            gs1_company_prefix=organization_obj.gs1_company_prefix,
             created_at=datetime_from_epoch(organization_obj.created_at),
         )
 
@@ -57,6 +60,7 @@ class UpdateOrganizationResponse(BaseModel):
     id: int
     name: str | None
     number: str | None
+    gs1_company_prefix: str | None = Field(None, alias="gs1CompanyPrefix")
     logo: str | None = None
     created_at: int = Field(..., alias="createdAt")
 
@@ -80,6 +84,7 @@ class OrganizationDetails(DetailedOrganization):
             id=organization.id,
             name=organization.name,
             number=organization.number,
+            gs1CompanyPrefix=organization.gs1_company_prefix,
             createdAt=datetime_to_epoch(organization.created_at),
             logo=organization.logo.get_string() if organization.logo is not None else None,
             locationCount=organization.location_count,

@@ -29,6 +29,7 @@ async def create_organization_with_location(
     request: Request,
     name: str = Form(...),
     number: str | None = Form(...),
+    gs1_company_prefix: str | None = Form(None, alias="gs1CompanyPrefix", pattern=r"^[0-9]{4,12}$"),
     product_pass_type: str | UploadFile = form_json(ProductPassType, alias="productPassType"),
     logo: UploadFile | None = File(None),
     location: str | UploadFile = form_json(LocationCreateRequest),
@@ -44,6 +45,7 @@ async def create_organization_with_location(
     ) = await services.organization_service.create_organization_with_location(
         name=name,
         number=number,
+        gs1_company_prefix=gs1_company_prefix,
         product_pass_type=ProductPassType.to_orm(product_pass_type),
         logo=logo,
         location_data=location,
@@ -63,6 +65,7 @@ async def create_organization_with_location(
 async def update_organization(
     name: str = Form(...),
     number: str | None = Form(...),
+    gs1_company_prefix: str | None = Form(None, alias="gs1CompanyPrefix", pattern=r"^[0-9]{4,12}$"),
     logo: UploadFile = File(None),
     token: AccessToken = Depends(
         JWTAPIAccessTokenBearer(permissions={"organization_update": True})
@@ -73,6 +76,7 @@ async def update_organization(
         token.organization_id,
         name=name,
         number=number,
+        gs1_company_prefix=gs1_company_prefix,
         logo=logo,
     )
 
@@ -80,6 +84,7 @@ async def update_organization(
         id=organization.id,
         name=organization.name,
         number=organization.number,
+        gs1CompanyPrefix=organization.gs1_company_prefix,
         logo=organization.logo.get_string() if organization.logo else None,
         createdAt=datetime_to_epoch(organization.created_at),
     )

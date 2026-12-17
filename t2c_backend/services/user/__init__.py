@@ -246,6 +246,7 @@ class UserService:
                 Organization.id.label("organization_id"),
                 Organization.name.label("organization_name"),
                 Organization.number.label("organization_number"),
+                Organization.gs1_company_prefix.label("organization_gs1_company_prefix"),
                 Organization.created_at.label("organization_created_at"),
                 func.array_agg(
                     func.jsonb_build_object(
@@ -335,6 +336,7 @@ class UserService:
                             id=user.organization_id,
                             name=user.organization_name,
                             number=user.organization_number,
+                            gs1_company_prefix=user.organization_gs1_company_prefix,
                             created_at=user.organization_created_at,
                             product_pass_type=ProductPassType(
                                 id=user.organization_product_pass_type[0].get("id"),

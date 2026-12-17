@@ -1,6 +1,8 @@
 import functools
 import json
 import re
+import secrets
+import string
 import unicodedata
 from calendar import timegm
 from datetime import UTC, datetime, tzinfo
@@ -209,7 +211,19 @@ def gtin_check_digit(first13: str) -> int:
 
 
 def is_valid_gtin(gtin: str) -> bool:
-    return len(gtin) == 14 and gtin.isdigit() and int(gtin[-1]) == gtin_check_digit(gtin[:13])
+    # isascii() too: isdigit() also accepts characters like "²", which int() can't read.
+    return (
+        len(gtin) == 14
+        and gtin.isascii()
+        and gtin.isdigit()
+        and int(gtin[-1]) == gtin_check_digit(gtin[:13])
+    )
+
+
+# GS1: serial (AI 21) max 20; GIAI (AI 8004) max 30 including a company prefix of up to
+# 12 digits, so 30 - 12 = 18.
+def generate_pass_id() -> str:
+    return "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(18))
 
 
 def parse_pairs(gs1_path: str) -> list[tuple[str, str]]:
@@ -226,17 +240,25 @@ def interpret(gs1_path: str) -> ResolvedRef:
     ai_map = dict(pairs)  # AIs are unique within a valid DL URI
     primary_ai, primary_value = pairs[0]
 
+    if primary_ai == "passport":
+        return ResolvedRef(scheme=Scheme.PASSPORT, token=primary_value)
+
     if primary_ai == str(Gs1Standards.AI_GTIN):
         if not is_valid_gtin(primary_value):
             raise BadRequestError("invalid GTIN (length or check digit)")
         serial = ai_map.get(str(Gs1Standards.AI_SERIAL))
         if not serial:
             raise BadRequestError("GTIN asset requires a serial (AI 21)")
+        if len(serial) > 20:
+            raise BadRequestError("serial (AI 21) can't be longer than 20 characters")
         return ResolvedRef(scheme=Scheme.GTIN, token=serial, gtin=primary_value)
 
     if primary_ai == str(Gs1Standards.AI_GIAI):
-        # GIAI is unit-level on its own — no serial qualifier expected.
-        return ResolvedRef(scheme=Scheme.GIAI, token=primary_value)
+        # GIAI = company prefix (4-12 digits) + 18-character pass ID, so 22 to 30 characters.
+        company_prefix, pass_id = primary_value[:-18], primary_value[-18:]
+        if not re.fullmatch(r"[0-9]{4,12}", company_prefix):
+            raise BadRequestError("invalid GIAI (4-12 digit company prefix + 18-character pass ID)")
+        return ResolvedRef(scheme=Scheme.GIAI, token=pass_id, company_prefix=company_prefix)
 
     raise BadRequestError(f"unsupported primary identifier '{primary_ai}'")
 

@@ -193,6 +193,7 @@ class Gs1Standards(enum.StrEnum):
 class Scheme(enum.StrEnum):
     GTIN = "GTIN"
     GIAI = "GIAI"
+    PASSPORT = "PASSPORT"
 
 
 class EmailTemplateType(enum.StrEnum):

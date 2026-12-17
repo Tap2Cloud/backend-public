@@ -50,7 +50,9 @@ async def get_asset_pass_by_pass_id(
 ):
     ref = interpret(gs1_path)
     return DetailedAssetPassResponse.from_model(
-        await services.asset_service.get_asset_pass_by_pass_id(pass_id=ref.token, gtin=ref.gtin)
+        await services.asset_service.get_asset_pass_by_pass_id(
+            pass_id=ref.token, gtin=ref.gtin, company_prefix=ref.company_prefix
+        )
     )
 
 

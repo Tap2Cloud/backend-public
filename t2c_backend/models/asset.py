@@ -36,7 +36,7 @@ class Asset(BigIntPrimaryKey, CommonTableAttributes, AdvancedDeclarativeBase, Au
         ),
     )
 
-    pass_id: Mapped[str] = mapped_column(Text())
+    pass_id: Mapped[str] = mapped_column(Text(), unique=True)
     device_id: Mapped[str] = mapped_column(Text())
     manufacturing_date: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
