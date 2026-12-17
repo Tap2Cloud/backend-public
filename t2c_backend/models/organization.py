@@ -1,4 +1,5 @@
 from sqlalchemy import (
+    FetchedValue,
     ForeignKey,
     Text,
     func,
@@ -23,6 +24,7 @@ from t2c_backend.schemas.v1.image import Image
 
 class Organization(BigIntPrimaryKey, CommonTableAttributes, AdvancedDeclarativeBase, AuditColumns):
     __tablename__ = "organizations"
+    __mapper_args__ = {"eager_defaults": False}
 
     product_pass_type_id: Mapped[int] = mapped_column(
         ForeignKey("product_pass_types.id", ondelete="CASCADE")
@@ -30,7 +32,11 @@ class Organization(BigIntPrimaryKey, CommonTableAttributes, AdvancedDeclarativeB
 
     name: Mapped[str] = mapped_column(Text())
     number: Mapped[str] = mapped_column(Text(), nullable=True)
-    gs1_company_prefix: Mapped[str] = mapped_column(Text(), nullable=True)
+    # FetchedValue (no DDL) + eager_defaults off keep the column out of an INSERT that
+    # leaves it unset, so migrations that insert organizations before it exists still work.
+    gs1_company_prefix: Mapped[str] = mapped_column(
+        Text(), nullable=True, server_default=FetchedValue()
+    )
     logo: Mapped["Image"] = mapped_column(ImageType(), nullable=True)
     product_pass_type = relationship("ProductPassType")
 

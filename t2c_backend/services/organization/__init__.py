@@ -74,6 +74,8 @@ class OrganizationService:
                 product_pass_type=product_pass_type,
             ),
         )
+        # left out of the INSERT when unset, so expired; reload only it
+        await self.repository.session.refresh(organization, ["gs1_company_prefix"])
 
         roles = {
             name: Role(name=name, organization_id=organization.id, permissions=ALL_PERMISSIONS)
