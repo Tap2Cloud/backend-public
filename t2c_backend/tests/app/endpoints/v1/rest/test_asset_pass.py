@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from faker import Faker
 from fastapi.testclient import TestClient
@@ -25,6 +27,7 @@ def test_list_asset_pass(
     asset_pass_container.update({"asset_pass": asset_pass})
 
     assert eu_file["name"] == asset_pass_document_container[DocumentFor.EuFiles]["name"]
+    assert re.fullmatch(r"[A-Za-z0-9]{18}", asset_pass["assetPass"]["passId"])
 
     assert response.status_code == 200
 
@@ -180,7 +183,7 @@ def test_get_asset_pass_document_with_invalid_document_for(
 @pytest.mark.order(after="test_get_asset_pass_document_with_invalid_document_for")
 def test_get_asset_pass_by_id(authenticated_client: TestClient, asset_pass_container):
     asset_pass_id = asset_pass_container["asset_pass"]["assetPass"]["passId"]
-    response = authenticated_client.get(f"/8004/{asset_pass_id}")
+    response = authenticated_client.get(f"/passport/{asset_pass_id}")
 
     assert response.status_code == 200
 
@@ -197,7 +200,7 @@ def test_get_asset_pass_by_gtin_id(authenticated_client: TestClient, asset_pass_
 @pytest.mark.order(after="test_get_asset_pass_by_gtin_id")
 def test_get_asset_pass_by_invalid_id(authenticated_client: TestClient, asset_pass_container):
     asset_pass_id = asset_pass_container["asset_pass"]["assetPass"]["passId"]
-    response = authenticated_client.get(f"/8004/{asset_pass_id + '100'}")
+    response = authenticated_client.get(f"/passport/{asset_pass_id + '100'}")
 
     assert response.status_code == 404
 
@@ -208,5 +211,65 @@ def test_get_asset_pass_by_invalid_gtin_id(authenticated_client: TestClient, ass
     gtin_id = asset_pass_container["asset_pass"]["assetType"]["gtin"]
 
     response = authenticated_client.get(f"/01/{gtin_id + '100'}/21/{asset_pass_id}")
+
+    assert response.status_code == 400
+
+
+@pytest.mark.order(after="test_get_asset_pass_by_invalid_gtin_id")
+def test_set_organization_gs1_company_prefix(
+    authenticated_client: TestClient, organization_container, asset_pass_container
+):
+    data = {
+        "name": organization_container["name"],
+        "number": organization_container["number"],
+        "gs1CompanyPrefix": "4012345",
+    }
+
+    response = authenticated_client.put("/api/v1/organization", data=data)
+
+    assert response.status_code == 200
+    asset_pass_container["gs1_company_prefix"] = data["gs1CompanyPrefix"]
+
+
+@pytest.mark.order(after="test_set_organization_gs1_company_prefix")
+def test_change_organization_gs1_company_prefix_after_assets(
+    authenticated_client: TestClient, organization_container
+):
+    response = authenticated_client.put(
+        "/api/v1/organization",
+        data={
+            "name": organization_container["name"],
+            "number": organization_container["number"],
+            "gs1CompanyPrefix": "4012346",
+        },
+    )
+
+    assert response.status_code == 400
+
+
+@pytest.mark.order(after="test_change_organization_gs1_company_prefix_after_assets")
+def test_get_asset_pass_by_company_prefix_for_gtin_asset(
+    authenticated_client: TestClient, asset_pass_container
+):
+    asset_pass_id = asset_pass_container["asset_pass"]["assetPass"]["passId"]
+    company_prefix = asset_pass_container["gs1_company_prefix"]
+    assert asset_pass_container["asset_pass"]["assetType"]["gtin"]
+
+    response = authenticated_client.get(f"/8004/{company_prefix}{asset_pass_id}")
+
+    assert response.status_code == 404
+
+
+@pytest.mark.order(after="test_get_asset_pass_by_company_prefix_for_gtin_asset")
+@pytest.mark.parametrize(
+    "gs1_path",
+    [
+        pytest.param("01/09506000140445/21/" + "A" * 21, id="serial-over-20-characters"),
+        pytest.param("8004/12" + "A" * 18, id="company-prefix-under-4-digits"),
+        pytest.param("10/ABC123", id="unsupported-ai"),
+    ],
+)
+def test_get_asset_pass_with_invalid_gs1_path(authenticated_client: TestClient, gs1_path: str):
+    response = authenticated_client.get(f"/{gs1_path}")
 
     assert response.status_code == 400

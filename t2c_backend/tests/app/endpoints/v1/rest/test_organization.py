@@ -196,6 +196,19 @@ def test_update_organization_with_unauthenticated_client(client: TestClient, org
 
 
 @pytest.mark.order(after="test_update_organization_with_unauthenticated_client")
+@pytest.mark.parametrize("gs1_company_prefix", ["123", "12ab", "1234567890123"])
+def test_update_organization_with_invalid_gs1_company_prefix(
+    authenticated_client: TestClient, organization, gs1_company_prefix: str
+):
+    response = authenticated_client.put(
+        "/api/v1/organization",
+        data={**organization, "gs1CompanyPrefix": gs1_company_prefix, "logo": None},
+    )
+
+    assert response.status_code == 422
+
+
+@pytest.mark.order(after="test_update_organization_with_unauthenticated_client")
 def test_create_organization_role(authenticated_client: TestClient, organization_role):
     response = authenticated_client.post(
         "/api/v1/organization/roles",

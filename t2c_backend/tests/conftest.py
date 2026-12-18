@@ -106,6 +106,15 @@ def clear_email_code_keys(redis_client, user_data, second_user_data):
     redis_client.delete(*keys)
 
 
+@pytest.fixture(autouse=True)
+def clear_gs1_rate_limit(redis_client):
+    """Resets the GS1 resolver's 10/minute limit before every test, since all test
+    clients share one counter and it survives between runs."""
+    keys = list(redis_client.scan_iter(match="*waygate:ratelimit:GET:/{gs1Path:path}:testclient/*"))
+    if keys:
+        redis_client.delete(*keys)
+
+
 @pytest.fixture(scope="function")
 def location(fake: Faker) -> dict[str, str]:
     return {
