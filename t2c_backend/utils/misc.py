@@ -220,6 +220,15 @@ def is_valid_gtin(gtin: str) -> bool:
     )
 
 
+def gtin_has_company_prefix(gtin: str, company_prefix: str | None) -> bool:
+    # In the 14-digit form the company prefix follows the first digit: GTIN-14 indicator,
+    # GTIN-13 padding, or for GTIN-12 the padding "0" that turns the UPC prefix into the GS1
+    # one. GTIN-8s ("00000" after the first digit) are assigned singly and have no prefix.
+    if not company_prefix or gtin[1:6] == "00000":
+        return True
+    return gtin[1:].startswith(company_prefix)
+
+
 # GS1: serial (AI 21) max 20; GIAI (AI 8004) max 30 including a company prefix of up to
 # 12 digits, so 30 - 12 = 18.
 def generate_pass_id() -> str:

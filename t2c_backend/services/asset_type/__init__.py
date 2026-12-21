@@ -20,6 +20,7 @@ from t2c_backend.models import (
     AssetTypeCategoryField,
     AssetTypeField,
     AssetTypeFieldOptions,
+    Organization,
     TypelateImageMapping,
     Typeplate,
     TypeplateDocument,
@@ -35,6 +36,7 @@ from t2c_backend.schemas.v1.asset_type_category import DisplayAssetTypeCategory
 from t2c_backend.schemas.v1.typeplates import TypeplateImageRequest
 from t2c_backend.utils.enums import DocumentFor, InputType, SortBy
 from t2c_backend.utils.errors import AlreadyExistsError, BadRequestError, NotFoundError
+from t2c_backend.utils.misc import gtin_has_company_prefix
 
 
 class AssetTypeService:
@@ -124,7 +126,15 @@ class AssetTypeService:
                 {"field": "name", "msg": "Asset type name already exists in this category"}
             )
 
-        gtin = asset_type_data.get("gtin")
+        gtin = asset_type_data.get("gtin") or None
+        if gtin:
+            company_prefix = await self.repository.session.scalar(
+                select(Organization.gs1_company_prefix).where(Organization.id == organization_id)
+            )
+            if not gtin_has_company_prefix(gtin, company_prefix):
+                msg = "GTIN doesn't contain the organization's GS1 Company Prefix"
+                raise BadRequestError(msg, errors=[{"field": "gtin", "msg": msg}])
+
         if gtin and await self.is_gtin_taken(gtin=gtin):
             errors.append({"field": "gtin", "msg": "GTIN already exists"})
 

@@ -5,7 +5,7 @@ from sqlalchemy.orm import joinedload, make_transient_to_detached
 from t2c_backend.core.permissions import ALL_PERMISSIONS
 from t2c_backend.core.repository import BaseRepository
 from t2c_backend.models import (
-    Asset,
+    AssetType,
     Location,
     Organization,
     Role,
@@ -26,6 +26,10 @@ class OrganizationService:
     def __init__(self, app, session) -> None:
         self.app = app
         self.repository = BaseRepository(app, session, self._model)
+
+    async def is_gs1_company_prefix_taken(self, gs1_company_prefix: str) -> bool:
+        await self.repository.lock_values(gs1_company_prefix=gs1_company_prefix)
+        return await self.repository.exists(gs1_company_prefix=gs1_company_prefix)
 
     async def create_organization_with_location(
         self,
@@ -62,6 +66,11 @@ class OrganizationService:
         )
         if is_organization_exists:
             raise AlreadyExistsError(msg="Organization with this name already exists.")
+
+        if gs1_company_prefix and await self.is_gs1_company_prefix_taken(gs1_company_prefix):
+            raise AlreadyExistsError(
+                msg="GS1 Company Prefix is already used by another organization."
+            )
 
         make_transient_to_detached(product_pass_type)
 
@@ -138,14 +147,21 @@ class OrganizationService:
                 and await self.repository.session.scalar(
                     select(
                         exists().where(
-                            Asset.location_id == Location.id,
+                            AssetType.location_id == Location.id,
                             Location.organization_id == organization.id,
                         )
                     )
                 )
             ):
                 raise BadRequestError(
-                    msg="GS1 Company Prefix can't be changed once the organization has assets."
+                    msg="GS1 Company Prefix can't be changed once the organization has asset types."
+                )
+            if (
+                gs1_company_prefix != organization.gs1_company_prefix
+                and await self.is_gs1_company_prefix_taken(gs1_company_prefix)
+            ):
+                raise AlreadyExistsError(
+                    msg="GS1 Company Prefix is already used by another organization."
                 )
             organization.gs1_company_prefix = gs1_company_prefix
 

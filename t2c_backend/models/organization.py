@@ -35,7 +35,7 @@ class Organization(BigIntPrimaryKey, CommonTableAttributes, AdvancedDeclarativeB
     # FetchedValue (no DDL) + eager_defaults off keep the column out of an INSERT that
     # leaves it unset, so migrations that insert organizations before it exists still work.
     gs1_company_prefix: Mapped[str] = mapped_column(
-        Text(), nullable=True, server_default=FetchedValue()
+        Text(), nullable=True, unique=True, server_default=FetchedValue()
     )
     logo: Mapped["Image"] = mapped_column(ImageType(), nullable=True)
     product_pass_type = relationship("ProductPassType")
