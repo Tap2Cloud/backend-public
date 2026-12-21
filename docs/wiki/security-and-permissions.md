@@ -134,6 +134,7 @@ blast radius of an endpoint beyond what its declared flag covers.
 | Expired, tampered, or wrong-type token (`TokenError` wrapped) | `UnAuthorizedError` | **401** |
 | Authenticated but lacking a required role | `UnAuthenticatedError("Insufficient roles.")` | **403** |
 | Authenticated but lacking a required permission | `UnAuthenticatedError("Insufficient permissions.")` | **403** |
+| `POST /login` with the right password but an unverified email | `EmailNotVerifiedError("Email is not verified")` (`EMAIL_NOT_VERIFIED`) | **403** |
 
 Note the naming is inverted relative to the HTTP semantics: `UnAuthorizedError` → 401
 (*unauthenticated*), `UnAuthenticatedError` → 403 (*unauthorized*). Both are `ApplicationError`
@@ -213,10 +214,37 @@ A Discord-style bitmask flag system:
 
 ### Password hashing (`services/authentication`)
 
-The `Authentication` service (session-less, no repository) provides `generate_encoded_password()`
-(random 32-byte salt + PBKDF2-HMAC-SHA256, 100k iterations, base64 salt+key) and `verify_hash()` for
-login. It also builds frontend verification/reset links from `FRONTEND_URL`. See
-[Services](services.md).
+The `Authentication` service (session-less, no repository) provides:
+
+- `generate_encoded_password()`: a random 32-byte salt + PBKDF2-HMAC-SHA256, 100k iterations, base64 salt and key.
+- `verify_hash()` for login.
+- The `/verify/?token=…` and `/dashboard` frontend links used in emails, built from a `frontend_url` that the endpoint resolves per request.
+
+New passwords must be at least 14 characters (`min_length=14` on register, change and reset); login does not enforce a length. See [Services](services.md).
+
+### Email verification gate and account recovery
+
+An account cannot sign in until its email is verified. `UserService.login` checks `is_email_verified`
+only **after** the password matches, so the 403 `EMAIL_NOT_VERIFIED` response does not reveal
+anything to someone who does not know the password. Registration no longer returns tokens. It returns a
+`/verify` page token, and the account becomes usable only once the 6-digit code from the email is
+submitted with that token. Password reset uses the same mechanism: a code proves the user can read the
+mailbox, and only then is a one-time reset token issued. Both flows, and their Redis-backed limits, are
+described in [Services](services.md#email-verification-and-password-reset).
+
+Properties worth knowing when reasoning about these public routes:
+
+- **The `/verify` token is not a credential.** Every action that changes state also needs the code.
+  The code is limited by `USER_EMAIL_CODE_MAX_ATTEMPTS` per code, and by
+  `USER_EMAIL_CODE_MAX_DAILY_FAILURES` per address, after which the address is blocked for
+  `EMAIL_BLOCK_SECONDS`.
+- **The forgot-password and code-generation routes reveal whether an email is registered.** An unknown
+  address gets a 404 `"Email not registered"`, and an already verified one gets a 409.
+- **Email links follow the request's origin.** The verification and dashboard links use
+  `get_frontend_url()`, which trusts the request's `Origin`/`Referer` header and falls back to
+  `FRONTEND_URL`. The header is not checked against `BACKEND_CORS_ORIGINS`.
+- **A password reset does not revoke issued JWTs.** Auth is stateless, so existing access and refresh
+  tokens stay valid until they expire.
 
 ## Authentication & authorization flow
 
@@ -229,6 +257,7 @@ sequenceDiagram
   participant TB as token_backend
   C->>R: POST /login (email + password)
   R->>US: login(email, password) → verify_hash
+  US-->>C: 403 EMAIL_NOT_VERIFIED (if is_email_verified is false)
   R->>TB: AccessToken.for_user / RefreshToken.for_user
   R-->>C: {access_token, refresh_token}
   C->>R: request + Bearer access_token
@@ -287,7 +316,7 @@ graph LR
 - [Permissions Reference](permissions-reference.md) — every flag, its bit value, and the routes requiring it
 - [Clients](clients.md) — the `TokenBackend` doing encode/decode
 - [Services](services.md) — `UserService.login`, role hydration, `RoleService`, `Authentication` hashing
-- [API Endpoints](api-endpoints.md) — login/register/refresh routes and how bearers guard routes
+- [API Endpoints](api-endpoints.md) — login/register/refresh and email-verification routes, and how bearers guard routes
 - [Data Models](data-models.md) — `Role`, `UserRole`, and location-based ownership
 - [Utilities](utilities.md) — the `Role` enum and auth error classes
 - [Extending Tap2Cloud](extending.md) — adding your own flags and guarding custom endpoints

@@ -42,7 +42,21 @@ Each domain has request and response schemas. Highlights:
 - **Audit** — `CreateAuditTask`, `CreateAudit` (validates `inspection_date <= valid_until`; both are `EpochSeconds`), `AuditResponse`, `AssetAuditResponse`. `AuditTaskResponse.taskType`/`status` are typed as the `TaskType`/`AuditTaskStatus` enums. `validUntil` is now emitted straight from the timezone-aware column via `datetime_to_epoch` (no more `date` → midnight combination).
 - **Service** — `CreateService` (`EpochSeconds` dates; an `after` validator raises `BadRequestError` unless `expireDate >= serviceDate`), `UpdateService`, `ServiceResponse`, `AssetServiceResponse`.
 - **Organization / Location / ProductPassType** — layered inheritance; `DisplayOrganization` is the common base with two branches off it: `Organization` (adds `productPassType`) and `DetailedOrganization → OrganizationDetails` (adds `locationCount`/`userCount`/`roleCount`). `LocationCreateRequest → LocationBaseResponse → Location`; `ProductPassType` is dual-use. `LocationBaseResponse.organization` is typed as `Organization` (not `DisplayOrganization`), so location responses carry the nested `productPassType` — which means the service must eager-load `Organization.product_pass_type`.
-- **User** — `UserLogin`/`UserLoginResponse` (reuses `TokenResponse`), `UserRegisterRequest`, `ChangePasswordRequest`, `DisplayUser`/`UserResponse`/`OrganizationUser`, and `OrganizationUsersCustomPage` (a `CustomPage` subclass adding `extra: UserCount`).
+- **User** (`user.py`): `UserLogin`/`UserLoginResponse` (reuses `TokenResponse`), `DisplayUser`/`UserResponse`/`OrganizationUser`, and `OrganizationUsersCustomPage` (a `CustomPage` subclass adding `extra: UserCount`). `UserResponse` now includes `language`.
+  - **Passwords are at least 14 characters** wherever a new password is set: `UserRegisterRequest.password`, `ResetPasswordRequest.password` and `ChangePasswordRequest.newPassword` (`min_length=14`, a 422 below that). `UserLogin` has no length rule, so existing shorter passwords still log in.
+  - `UserRegisterRequest`: `email`, `password`, `firstName`, `lastName`, and a **required** `language` (`Language`).
+  - **Email verification and password reset**, used by the `verification` router and `POST /user/password/reset`:
+
+    | Schema | Fields | Notes |
+    | --- | --- | --- |
+    | `EmailVerificationCodeRequest` | `refreshExpiredToken: bool`, `email?`, `token?` | `after` validator: at least one of `email` / `token` is required (422 otherwise) |
+    | `EmailVerificationTokenRequest` | `token` | |
+    | `EmailVerificationCodeVerifyRequest` | `token`, `code` | `code` must match `^\d{6}$` |
+    | `ForgotPasswordCodeRequest` | `email` | |
+    | `ForgotPasswordCodeVerifyRequest` | `email`, `code` | `code` must match `^\d{6}$` |
+    | `ForgotPasswordCodeVerifyResponse` | `resetToken` | |
+    | `ResetPasswordRequest` | `resetToken`, `password` | `password` `min_length=14` |
+    | `VerificationTokenResponse` | `token` | The `/verify?token=…` page token, returned by `POST /register` and by code generation. It does not log the user in, and the emailed code is still required to use it. |
 - **Dashboard / Documents / Health** — `DashboardResponse` is a flat counter DTO (`assetType`, `typeplate`, `asset`, `service`, `instructionManual`, `inspection`, plus `timeRecording`/`iot` hard-coded to `0`); the former `shop` counter has been dropped. Also `DocumentResponse` and `Health` (the only schema without `from_attributes`).
 - **Role** (`role.py`) — the authorization DTOs, and the one place the permission bitmask crosses the wire:
   - `RoleBase` — the response (`id`, `name`, `permissions: int`), with `convert`/`convert_` mappers. `permissions` is emitted as the **raw integer bitmask**; clients decode the bits themselves.
@@ -59,7 +73,10 @@ A shared serialization helper (not a request/response DTO): async `from_file(Upl
 - **Aliasing** — snake_case Python attributes exposed as camelCase JSON via `Field(alias=...)`. Where a domain `Field` model exists, Pydantic's `Field` is imported as `PydanticField`.
 - **Mappers** — static `convert()`/`from_model()`/`from_list()`/`to_orm()` do explicit field-by-field ORM↔schema mapping.
 - **Timestamps** — all datetimes travel as integer epoch seconds. Outgoing values go through `datetime_to_epoch(dt)` (`calendar.timegm(dt.utctimetuple())`) and incoming ones through `datetime_from_epoch(ts)` (a UTC-aware `datetime`), both in `utils.misc`; the old `int(dt.timestamp())` / naive `datetime.fromtimestamp()` calls are gone. Epoch inputs are typed `EpochSeconds` — an `int` bounded to `MIN_EPOCH_SECONDS`/`MAX_EPOCH_SECONDS` (1900-01-01 through 9998-12-31 UTC), so out-of-range values fail validation instead of overflowing on conversion.
-- **Validators** — a recurring `@model_validator(mode="before")` `validate_to_json` accepts either a raw JSON string or an uploaded file body (multipart pattern); business-rule validators raise `BadRequestError`. `conlist(..., min_length=1)` enforces non-empty nested lists.
+- **Validators**: business-rule validators raise `BadRequestError`, and `conlist(..., min_length=1)` enforces non-empty nested lists.
+- **Multipart JSON fields**: models sent as a JSON document inside one multipart field have a recurring `@model_validator(mode="before")` called `validate_to_json`, which accepts either a raw JSON string or an uploaded file body. These are `CreateAssetTypeRequest`, `UpdateTypeplateRequest`, `CreateAuditTask`, `LocationCreateRequest` and `ProductPassType`.
+  - Endpoints no longer declare these models as `Form(...)` parameters. They declare `str | UploadFile = form_json(Model)` and call `parse_form_model(Model, value, "<field>")` in the handler.
+  - The result is an OpenAPI schema that `$ref`s the real model, and 422 errors whose `loc` points inside the JSON, e.g. `["body", "task", "firstName"]`. The models themselves are unchanged. See [Utilities](utilities.md).
 - **Pagination** — represented via the generic `CustomPage[T]` from [Core Infrastructure](core-infrastructure.md), parameterized per response type (or subclassed to add an `extra` payload).
 
 ## Dependencies
