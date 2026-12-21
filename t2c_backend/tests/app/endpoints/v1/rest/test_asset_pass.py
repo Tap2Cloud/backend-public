@@ -1,3 +1,4 @@
+import random
 import re
 
 import pytest
@@ -222,7 +223,7 @@ def test_set_organization_gs1_company_prefix(
     data = {
         "name": organization_container["name"],
         "number": organization_container["number"],
-        "gs1CompanyPrefix": "4012345",
+        "gs1CompanyPrefix": "".join(random.choices("0123456789", k=10)),
     }
 
     response = authenticated_client.put("/api/v1/organization", data=data)
