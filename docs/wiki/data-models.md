@@ -2,7 +2,7 @@
 
 ## Module Overview
 
-The `models` package defines the SQLAlchemy ORM entities backing the Digital Product Passport domain. The schema cleanly separates a **definition layer** (categories, fields, asset types, typeplates) from a **runtime/instance layer** (assets, services, audits), threaded together by **tenancy** (Organization → Location → User). All models build on `AdvancedDeclarativeBase` and most mix in `BigIntPrimaryKey` and `CommonTableAttributes` from [Core Infrastructure](core-infrastructure.md); document tables typically use UUID primary keys instead. `AuditColumns` (the `created_at`/`updated_at` pair) is **not** universal — it is mixed into `Organization`, `User`, `AssetType`, `AssetTypeDocument`, `AssetTypeCategory`, `Typeplate`, `TypeplateDocument`, `TypeplateImage`, `TypelateImageMapping`, `Document`, `AuditTaskDocument` and `UserInvite` only. Notably `Location`, `Role`, `Service`, `ProductPassType`, `Audit`/`AuditTask` and the association tables carry no timestamps.
+The `models` package defines the SQLAlchemy ORM entities backing the Digital Product Passport domain. The schema cleanly separates a **definition layer** (categories, fields, asset types, typeplates) from a **runtime/instance layer** (assets, services, audits), threaded together by **tenancy** (Organization → Location → User). All models build on `AdvancedDeclarativeBase` and most mix in `BigIntPrimaryKey` and `CommonTableAttributes` from [Core Infrastructure](core-infrastructure.md); document tables typically use UUID primary keys instead. `AuditColumns` (the `created_at`/`updated_at` pair) is **not** universal. Only these models mix it in: `Organization`, `User`, `AssetType`, `AssetTypeDocument`, `AssetTypeCategory`, `Typeplate`, `TypeplateDocument`, `TypeplateImage`, `TypelateImageMapping`, `Document`, `AuditTaskDocument` and `UserInvite`. In particular, `Location`, `Role`, `Service`, `ProductPassType`, `Audit`/`AuditTask`, `EmailTemplate` and the association tables carry no timestamps.
 
 ## Entity-Relationship Diagram
 
@@ -13,6 +13,8 @@ graph TD
   Location --> User
   Location --> Asset
   User --> Role
+  User --> UserEmailToken
+  User -.->|language| EmailTemplate
   Location --> AssetTypeCategory
   Location --> AssetType
   User -.->|created_by| AssetTypeCategory
@@ -35,16 +37,40 @@ graph TD
 - **`Organization`** (`organizations`) — the top-level tenant, classified by a `ProductPassType`, owning many `Location`s. Exposes dynamically-attached computed counts (`add_location_count`, `add_user_count`, `add_role_count`) as column properties. Has a `logo` (`ImageType`).
 - **`ProductPassType`** (`product_pass_types`) — classification/type used to categorize organizations (`name`, `display_name`).
 - **`Location`** (`locations`) — a physical site of an organization; hosts users and assets. Deliberately minimal: besides `organization_id` it carries only `city` and `country`. Migration `pkg_0005_reduce_register_field` dropped the former address/contact columns (`name`, `email`, `tel_number`, `fax_number`, `street`, `postcode`, `mobile_number`, `region`) to shrink the registration form — see [Database Migrations](database-migrations.md).
-- **`User`** (`users`) — an authenticated person tied to a `Location`, with `hashed_password`/`salt`, unique `email`, verification flags, `profile_avatar`, helpers `get_full_name()`/`get_short_name()`, `email_tokens`, and a many-to-many link to `Role`.
+- **`User`** (`users`): an authenticated person tied to a `Location`. It has `hashed_password`/`salt`, a unique `email`, `profile_avatar`, the helpers `get_full_name()`/`get_short_name()`, `email_tokens`, and a many-to-many link to `Role`.
+  - **Flags.** `is_active` defaults to `True`. `is_email_verified` defaults to `False`, and login is refused (403 `EMAIL_NOT_VERIFIED`) until a code sets it.
+  - **`language`** is a `Language` enum, `NOT NULL`, server default `en`, added by migration `pkg_0008`. Registration requires it, the profile endpoints return and update it, and it selects the language of the user's email templates.
+  - **`__mapper_args__ = {"eager_defaults": False}`**: SQLAlchemy does not fetch server-generated defaults back right after an insert or update.
 - **`Role`** (`roles`) — org-scoped permission set. `permissions` is a `Numeric` bitmask column (default `0`) holding the bitwise OR of the granted `Permissions` flags; it is the *only* place authorization data lives, and it is read on every request. `organization_id` is nullable with `ON DELETE CASCADE`. Linked to users via `user_roles` and to invitees via `user_invite_roles`. New organizations are seeded with `member`/`admin`/`owner`, all three carrying the full bitmask — see [Permissions Reference](permissions-reference.md).
 - **`UserRole`** (`user_roles`) — user↔role association table (composite PK, both FKs `ON DELETE CASCADE`). A user may hold several roles; the effective permission set is the **union** of their bitmasks.
-- **`UserEmailToken`** (`user_email_verification`) — email verification / password token (`user_token`, `type` = `TokenType`, `is_used`).
-- **`UserInvite`** / **`UserInviteRole`** — pending invitations with assigned roles (defined in `user.py`; referenced by `Role` relationships though not re-exported by `models/__init__.py`). `UserInvite` now mixes in `AuditColumns` instead of declaring its own `created_at`, which added `updated_at` to `user_invites` (migration `pkg_0007`).
+- **`UserEmailToken`** (`user_email_verification`): an email-verification or password-reset token (`user_token`, `type` = `TokenType`, `is_used`, `time`).
+  - `UserEmailTokenService` reuses the user's existing unused token of a given type. Once that token is older than its lifetime, the service gives it a new `user_token` value and resets `time` on the same row, instead of inserting another one.
+  - The lifetime is `USER_EMAIL_VERIFICATION_TOKEN_EXPIRY_DAYS` for verification tokens and `USER_FORGOT_PASSWORD_TOKEN_EXPIRY_HOURS` for reset tokens.
+  - The token alone never proves anything. It identifies the `/verify` page or the reset request, and the 6-digit code, which lives in Redis rather than in this table, is still required. See [Services](services.md).
+- **`EmailTemplate`** (`email_templates`, added in `pkg_0008`): maps an `(type, language)` pair to the **Lettr template slug** used to send that email.
+  - `type` is `EmailTemplateType`, `language` is `Language`, and `template_slug` is `Text`. It is unique on `(type, language)` (`_type_language_unique`).
+  - It mixes in `BigIntPrimaryKey` and `CommonTableAttributes`, but not `AuditColumns`.
+  - Rows come from `data/email_templates.json`, filtered by environment when the migration runs. `UserEmailTokenService.get_email_template()` falls back to the `en` row when the user's language has none.
+- **`UserInvite`** / **`UserInviteRole`**: pending invitations with assigned roles. They are defined in `user.py` and referenced by `Role` relationships, but not re-exported by `models/__init__.py`.
+  - `UserInvite` mixes in `AuditColumns` instead of declaring its own `created_at`, which added `updated_at` to `user_invites` (migration `pkg_0007`).
+  - Invite status is the shared `Status` enum, which gained `expired` in `pkg_0008`. Nothing in this repository sets it; the invite flow itself lives outside the open-source core.
 
 ### Asset definition (schema) layer
 
 - **`AssetTypeCategory`** (`asset_type_categories`) — a **location-owned** template defining the schema for asset types; has `has_typeplates`, ordered `fields`. Unique on `(name, location_id)`. The `fields` relationship (and each field's `options`) uses `cascade="all, delete-orphan"`, so removing a field or option from the collection deletes its row — this is what lets a category update replace its field list in place.
-- **`AssetTypeCategoryGroup`** (`asset_type_category_group`) — logical grouping/section for organizing category fields (`name`, `order`).
+- **`AssetTypeCategoryGroup`** (`asset_type_category_group`): a logical grouping or section for organizing category fields (`name`, `order`). It is static reference data seeded from `data/asset_type_category_group.json`. Since migration `pkg_0009` there are **7 groups**, following the EU Battery Regulation:
+
+  | id | name |
+  | --- | --- |
+  | 1 | General Information |
+  | 2 | Compliance, Markings & Certificates |
+  | 3 | Carbon Footprint |
+  | 4 | Supply Chain Due Diligence |
+  | 5 | Materials & Composition |
+  | 6 | Circular Economy & Resource Efficiency |
+  | 7 | Performance & Durability |
+
+  Before `pkg_0009` there were 9 battery-attribute groups (Capacity, Energy, Power capability, …). Existing fields were moved to the new groups, and groups 8 and 9 were deleted. A field's `fieldGroupId` is therefore always in `1–7`. See [Database Migrations](database-migrations.md).
 - **`AssetTypeCategoryField`** (`asset_type_category_fields`) — a field definition within a category (`field_type` = `InputType`, name/placeholder/display/required/order), with `options`.
 - **`AssetTypeCategoryFieldOption`** (`asset_type_category_field_options`) — a selectable option (`option_id`, `option_label`) for a category field.
 - **`AssetType`** (`asset_types`) — a **location-owned** model/template belonging to a category; carries media links, `weight`, `manufacturer`, instantiates the category's schema as concrete `fields`, and optionally owns one `Typeplate` plus `documents`. Its timestamps come solely from `AuditColumns` (the redundant `created_at` override was removed). Names are **unique per category** via a functional index — see [Asset type name uniqueness](#asset-type-name-uniqueness) below.

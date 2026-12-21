@@ -96,8 +96,14 @@ Every route in `t2c_backend/endpoints/v1/rest`, with the permission it requires.
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| `POST` | `/login` | issues the token pair |
-| `POST` | `/register` | creates a user and auto-logs-in |
+| `POST` | `/login` | issues the token pair; 403 `EMAIL_NOT_VERIFIED` until the email is verified |
+| `POST` | `/register` | creates a user, emails a verification code, and returns a `/verify` page token (no login) |
+| `POST` | `/email-verification/code/generate` | (re)sends a verification code; rate-limited per address |
+| `POST` | `/email-verification/token/validate` | checks a `/verify` page token |
+| `POST` | `/email-verification/code/auth/verify` | submits the code; marks the email verified |
+| `POST` | `/forgot-password/code/generate` | emails a password-reset code; rate-limited per address |
+| `POST` | `/forgot-password/code/auth/verify` | exchanges the code for a one-time `resetToken` |
+| `POST` | `/user/password/reset` | sets a new password with the `resetToken` |
 | `GET` | `/health` | liveness/version |
 | `GET` | `/asset-pass/{passId}` | the public Digital Product Passport view |
 | `GET` | `/asset-pass/{passId}/document/{documentFor}/{documentId}` | streams one document belonging to that passport; bounded to the asset the `passId` resolves to |

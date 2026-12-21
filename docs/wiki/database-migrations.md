@@ -21,6 +21,11 @@ graph TD
   V4 --> V5[pkg_0005_reduce_register_field]
   V5 --> V6[pkg_0006_unique_asset_type_per_category]
   V6 --> V7[pkg_0007_update_date_time_columns]
+  V7 --> V8[pkg_0008_add_email_templates_and_user_language]
+  V8 --> V9[pkg_0009_update_asset_type_category_groups]
+  Data[("data/*.json")] -.-> V2
+  Data -.-> V8
+  Data -.-> V9
 ```
 
 ## Components
@@ -43,7 +48,31 @@ graph TD
 - **`pkg_0006_unique_asset_type_per_category`** — creates the unique functional index `uq_asset_type_name_per_category` on `asset_types (asset_type_category_id, lower(btrim(regexp_replace(name, '\s+', ' ', 'g'))))`, making asset type names unique per category ignoring case and whitespace runs. Creation fails if existing rows already collide under that normalization; resolve duplicates first. Downgrade drops the index.
 - **`pkg_0007_update_date_time_columns`** — changes `audits.valid_until` from `DATE` to `DateTime(timezone=True)` and adds `user_invites.updated_at` (`DateTime(timezone=True)`, `NOT NULL`, no server default — so the `ADD COLUMN` fails if `user_invites` already has rows). Downgrade drops the column and casts `valid_until` back to `DATE`, losing the time-of-day.
 
-These revisions have real `downgrade()` implementations, but note the asymmetry: `pkg_0004`'s
+- **`pkg_0008_add_email_templates_and_user_language`** supports the email features.
+  - **Creates `email_templates`** (`id`, `type` = Postgres enum `emailtemplatetype`, `language` = enum `language`, `template_slug`), unique on `(type, language)`.
+  - **Adds `users.language`**: enum `language` (`en`/`de`/`es`/`fr`/`it`/`nl`), `NOT NULL`, server default `en`. Existing users therefore get English.
+  - **Seeds templates** from `data/email_templates.json`. That file holds the Lettr slugs for *every* environment, and the migration inserts only the rows whose `environment` equals `Config().ENVIRONMENT`. The file has 48 rows: `development` and `production` × `verify_email`/`welcome`/`forgot_password`/`invite` × 6 languages. So:
+    - A database migrated with `ENVIRONMENT=test` or `staging` gets **no templates**, and every email send then fails with `EmailProviderError` (500) until rows are added.
+    - There are no `account_unblocked` rows yet, although the enum value exists.
+    - Because the rows are chosen at migration time, changing `ENVIRONMENT` later does not change them.
+  - **Adds `'expired'` to the existing `status` enum** (`ALTER TYPE status ADD VALUE IF NOT EXISTS 'expired'`), used by invites.
+  - **Downgrade** drops `users.language` and `email_templates`, then runs `DROP TYPE IF EXISTS` for `emailtemplatetype`, `language` and `environment`. It does **not** remove `'expired'` from `status`, because Postgres cannot drop an enum value.
+- **`pkg_0009_update_asset_type_category_groups`** replaces the 9 field groups with the 7 groups of the EU Battery Regulation. The new names are listed in [Data Models](data-models.md).
+  1. **Moves existing fields** with one `UPDATE … CASE`:
+     - Group 2 (Material and composition) → 5 (Materials & Composition).
+     - Group 7 (Carbon footprint) → 3 (Carbon Footprint).
+     - Groups 3, 4, 5, 6, 8 and 9 (Capacity, Energy, Power capability, Round trip efficiency, Battery lifetime, Temperature conditions) → 7 (Performance & Durability).
+     - Group 1 stays where it is.
+
+     The update only runs `WHERE EXISTS` group 9, i.e. while the old layout is still present, so running the upgrade again never moves fields twice.
+  2. **Renames groups 1–7** to the names and orders in `data/asset_type_category_group.json`.
+  3. **Deletes groups 8 and 9.**
+
+  `pkg_0002` seeds groups from the same JSON file, so a fresh database is created with the 7 new groups directly, and steps 1 and 3 do nothing there. **Downgrade is a no-op**: six old groups were merged into one, so there is no way to restore each field's original group.
+
+Both new migrations, like `pkg_0002`, open their JSON with a path relative to the current directory (`data/...`). Run `alembic` from the repository root. The copy at `t2c_backend/data/asset_type_category_group.json` is kept identical, but the migrations do not read it.
+
+These revisions have real `downgrade()` implementations (except `pkg_0009`), but note the asymmetry: `pkg_0004`'s
 downgrade restores `NOT NULL` on `user_id`, so it fails if any row has already been set to `NULL` by a
 user deletion. Clean those rows up before rolling back. Likewise `pkg_0003`'s backfill depends on the
 creator still existing with a location — categories or asset types whose creator was already gone
