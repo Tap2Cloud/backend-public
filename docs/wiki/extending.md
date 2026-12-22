@@ -149,9 +149,14 @@ class AppConfig(Config):
 ```
 
 You inherit every core setting (`DATABASE_*`, `APP_HOST`, `ENVIRONMENT`, `PROJECT_NAME`,
-`API_STR`, `BACKEND_CORS_ORIGINS`, `FRONTEND_URL`, `BACKEND_URL`, `MAX_UPLOAD_SIZE_MB`, …)
-automatically. Note that `FRONTEND_URL` and `BACKEND_URL` have no defaults, so your environment must
-set both.
+`API_STR`, `BACKEND_CORS_ORIGINS`, `FRONTEND_URL`, `BACKEND_URL`, `MAX_UPLOAD_SIZE_MB`, `REDIS_URL`,
+the `USER_EMAIL_*` code and token settings, …) automatically. Several of these have no defaults, so your
+environment must set them: `FRONTEND_URL`, `BACKEND_URL`, `REDIS_URL`,
+`USER_EMAIL_VERIFICATION_TOKEN_EXPIRY_DAYS`, `USER_FORGOT_PASSWORD_TOKEN_EXPIRY_HOURS`,
+`USER_EMAIL_CODE_EXPIRY_MINUTES`, `USER_EMAIL_CODE_MAX_ATTEMPTS` and
+`USER_EMAIL_CODE_RESEND_COOLDOWN_SECONDS`. The core email client also reads `EMAIL_PROVIDER_API_KEY`
+and `SENDER_EMAIL` through its own config. The full list is in
+[Development Setup](development-setup.md#putting-it-together).
 
 ---
 
@@ -191,7 +196,8 @@ class App(CustomFastAPI):
 
     # 3) Load your startup clients in addition to the core clients.
     async def setup_hook(self) -> None:
-        await super().setup_hook()  # loads token_backend, cryptography, storage
+        # loads token_backend, cryptography_provider, storage, email_provider, celery_app, redis
+        await super().setup_hook()
         for extension in extra_clients:
             await self.load_extension(extension)
 
@@ -202,8 +208,15 @@ def __getattr__(name):
         app = asyncio.run(App.create())
         globals()["app"] = app
         return app
+    # Celery worker target: `celery -A private_backend.main:celery worker`
+    if name == "celery":
+        celery = __getattr__("app").clients.celery_app.celery
+        globals()["celery"] = celery
+        return celery
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 ```
+
+The `celery` branch matters for the core's email features. The core's `celery_app` client attaches **whatever app built it** to Celery's default app (`celery.fast_app`), and the mail tasks call `self.app.fast_app.clients.email_provider`. So a worker started from `t2c_backend.main:celery` would build the *core* app with the core `Config`, not yours. Point your worker at your own module instead, and always use the `module:celery` form, because a bare `-A private_backend.main` makes Celery pick up `app`. See [Clients](clients.md#celeryapp-clientscelery_app).
 
 Key points:
 
@@ -588,8 +601,8 @@ Rules for allocating bits, whichever approach you take:
 ## Step 8 — Add a startup client (optional)
 
 Cross-cutting integrations (a warranty provider API, a payment gateway, a message bus) are best modeled
-as **clients** loaded once at startup, the same way the core loads `token_backend`, `cryptography`, and
-`storage`. A client extension is **any module that exposes a `setup(app)` function** and calls
+as **clients** loaded once at startup, the same way the core loads `token_backend`, `cryptography_provider`,
+`storage`, `email_provider`, `celery_app` and `redis`. A client extension is **any module that exposes a `setup(app)` function** and calls
 `app.add_client(...)`. That is the only requirement.
 
 ```python
@@ -631,7 +644,16 @@ async def setup(app):
 `app.load_extension("private_backend.clients.warranty_provider")` — which you wired into `setup_hook()`
 in Step 2 — imports the module and calls its `setup(app)`. The client is then reachable anywhere you have
 the app: `app.clients.warranty_provider`. This is exactly how services reach the core clients, e.g.
-`self.app.clients.cryptography.encode(...)` in `AssetService`.
+`self.app.clients.cryptography_provider.encode(...)` in `AssetService`.
+
+If your integration does slow outbound work, such as sending email, follow the core's pattern: define a
+Celery `@shared_task` that reaches your client through `self.app.fast_app.clients.<name>`, and enqueue it
+with `apply_async(...)` from the service rather than calling the API inside the request. The core mail
+tasks in `t2c_backend/clients/celery_app/tasks.py` are the template.
+
+To swap a core client for your own implementation, e.g. a different email provider with the same
+`send_email(...)` signature, replace its entry in `t2c_backend.main.initial_clients` before the app is
+built. The test suite does exactly this to install its fake email client.
 
 ---
 
@@ -656,6 +678,7 @@ Then run migrations and start the server:
 ```bash
 alembic upgrade head
 python launcher.py
+celery -A private_backend.main:celery worker   # sends the core's emails (and runs your tasks)
 ```
 
 Your service now exposes the entire OSS core API **plus** `/api/warranty`, backed by your own model,
@@ -759,5 +782,5 @@ And the shared building blocks your extensions inherit or reuse:
 - [Services](services.md) — the service layer conventions this guide extends
 - [Security & Permissions](security-and-permissions.md) — JWT bearers, roles, permissions
 - [Permissions Reference](permissions-reference.md) — flag/bit allocation you must not collide with
-- [Clients](clients.md) — the startup-client pattern (`token_backend`, `cryptography`, `storage`)
+- [Clients](clients.md) — the startup-client pattern (`token_backend`, `cryptography_provider`, `storage`, `email_provider`, `celery_app`, `redis`)
 - [Database Migrations](database-migrations.md) — the Alembic async environment

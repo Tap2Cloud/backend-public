@@ -8,15 +8,18 @@ The `t2c_backend/tests` package is an **end-to-end integration test suite** that
 
 ```
 t2c_backend/tests/
-├── conftest.py                     # All shared fixtures (Faker factories, clients, containers)
+├── conftest.py                     # Shared fixtures (Faker factories, clients, containers, Redis cleanup)
+│                                   # + module-level setup: fake email client, eager Celery
 ├── utils/
-│   └── misc.py                     # Pagination helper model
+│   └── misc.py                     # Pagination helper model, get_sent_code()
 ├── fakes/
-│   └── clients/                    # Empty package — extension point, no fakes yet
+│   └── clients/
+│       └── email_provider.py       # In-memory stand-in for the Lettr client
 └── app/
     └── endpoints/v1/rest/          # One test module per REST resource
         ├── test_health.py
         ├── test_register.py
+        ├── test_verification.py
         ├── test_authentication.py
         ├── test_product_pass_type.py
         ├── test_organization.py
@@ -32,7 +35,7 @@ t2c_backend/tests/
         └── test_instruction_manual.py
 ```
 
-The test directory mirrors the production endpoint tree (`app/endpoints/v1/rest`), so each router has a co-located test module. There are 274 test functions across 15 REST modules — the largest are `test_asset_type_category.py` (60), `test_asset_type.py` (46), and `test_service.py` / `test_audit.py` (30 each).
+The test directory mirrors the production endpoint tree (`app/endpoints/v1/rest`), so each router has a co-located test module. There are 297 test functions across 16 REST modules. `test_verification.py` has 23 of them, and the largest are `test_asset_type_category.py` (60), `test_asset_type.py` (46), and `test_service.py` / `test_audit.py` (30 each).
 
 ## Architecture
 
@@ -43,6 +46,9 @@ graph TD
   Conftest[conftest.py<br/>fixtures] --> Client[TestClient<br/>client / authenticated_client / second_user_client]
   Conftest --> Faker[Faker data factories]
   Conftest --> Containers[Container fixtures<br/>session-scoped dicts/lists]
+  Conftest --> Fakes[Fake email client<br/>+ eager Celery]
+  Conftest --> RedisFx[redis_client / clear_email_code_keys]
+  Fakes --> App
   Migration[database_migration<br/>alembic upgrade head] --> Client
   Client --> Tests[Ordered test modules]
   Faker --> Tests
@@ -55,17 +61,26 @@ graph TD
 
 ### Real app, real database
 
-`conftest.py` imports the production application directly:
+`conftest.py` builds the production application itself. Before building it, at import time, it swaps in two test doubles:
 
 ```python
-from main import app
-from fastapi.testclient import TestClient
+import t2c_backend.main as t2c_main
+
+# Clients are created when `app` is first accessed, so the fake email client has to replace
+# the real one in initial_clients before that. The real Lettr client is then never created.
+t2c_main.initial_clients[t2c_main.initial_clients.index("t2c_backend.clients.email_provider")] = (
+    "t2c_backend.tests.fakes.clients.email_provider"
+)
+app = t2c_main.app
+
+# Run celery tasks inline instead of sending them to the broker, so the mail tasks
+# call the fake email client and no broker or worker is needed.
+app.clients.celery_app.celery.conf.update(task_always_eager=True, task_eager_propagates=True)
 
 
 @pytest.fixture(scope="session")
 def database_migration() -> None:
-    alembic_args = ["--raiseerr", "upgrade", "head"]
-    alembic.config.main(argv=alembic_args)
+    alembic.config.main(argv=["--raiseerr", "upgrade", "head"])
 
 
 @pytest.fixture(scope="session")
@@ -74,7 +89,16 @@ def client(database_migration) -> Generator:
         yield c
 ```
 
-Every client fixture depends on `database_migration`, so the schema (and any seeded static data) is created once per session before requests are made. Because `TestClient` runs the app's lifespan, startup clients (JWT, cryptography, storage) are wired up exactly as in production.
+Every client fixture depends on `database_migration`, so the schema and the seeded static data, including the `email_templates` rows for the current `ENVIRONMENT`, are created once per session before any request.
+
+The startup clients are loaded when `t2c_main.app` is first read, through `CustomFastAPI.create()` → `setup_hook()`. Token backend, cryptography, storage, Celery and Redis are the real ones. Email is the fake, and Celery runs tasks eagerly. The `TestClient` lifespan only builds the database engine.
+
+What the suite needs at runtime:
+
+- **PostgreSQL** reachable through the app's `Config`.
+- **Redis** at `REDIS_URL`. The verification flows store codes there, and the autouse `clear_email_code_keys` fixture talks to it after **every** test.
+- **No RabbitMQ, no Celery worker and no Lettr account.** No real email is ever sent.
+- The email settings must still be present (e.g. `USER_EMAIL_CODE_*`), because the core `Config` requires them. Registration also needs a `verify_email` template row, which exists only if the database was migrated with `ENVIRONMENT=development` or `production` (see [Database Migrations](database-migrations.md)).
 
 ### Four client fixtures
 
@@ -177,7 +201,8 @@ route while the surrounding ordered scenario keeps its logged-in state. The publ
 
 Where randomness would make a payload flaky against server-side validation, the fixtures pin it down:
 
-- Asset type category field fixtures use `fieldOrder: fake.random_int(min=1)` (always a positive order) and, for the fields the tests rely on, `fieldIsRequired: True` rather than a random boolean.
+- Asset type category field fixtures use `fieldOrder: fake.random_int(min=1)` (always a positive order) and, for the fields the tests rely on, `fieldIsRequired: True` rather than a random boolean. `fieldGroupId` is drawn from `1–7`, matching the seven field groups left by migration `pkg_0009`.
+- `user_data_factory` generates 16-character passwords, above the 14-character minimum, and sets `basics.language` to `"en"`, which `POST /register` requires.
 - Timestamps are generated timezone-aware — `fake.date_time(tzinfo=UTC)` for `manufacturingDate` in `asset` / `update_asset` — so the epoch value does not shift with the host's local timezone.
 - `asset_service` draws its service date from `fake.date_time_between(start_date="+1d", end_date="+365d", tzinfo=UTC)`, so it is always a future date between one day and one year ahead.
 
@@ -185,7 +210,7 @@ A `user_data_factory` builds nested credential/basics dicts, and `user_data` / `
 
 ### Container fixtures — the data pipeline
 
-The distinguishing pattern of this suite is the **container fixture**: an empty session-scoped `dict` or `list` that tests mutate to pass created entities downstream.
+The defining pattern of this suite is the **container fixture**: an empty session-scoped `dict` or `list` that tests mutate to pass created entities downstream.
 
 ```python
 @pytest.fixture(scope="session")
@@ -217,8 +242,14 @@ Within a module the target is a bare test name; across modules it is qualified w
 @pytest.mark.order(after="test_register")
 def test_register_without_firstname_lastname(...): ...
 
-# test_authentication.py — chains onto a test in another module
+# test_verification.py — chains onto the end of test_register.py
 @pytest.mark.order(after="test_register.py::test_register_without_firstname_lastname")
+def test_login_before_email_verification(...): ...
+
+# test_authentication.py — chains onto the last verification test
+@pytest.mark.order(
+    after="test_verification.py::test_generate_forgot_password_code_daily_mail_limit"
+)
 def test_authentication(...): ...
 
 # test_product_pass_type.py — continues the cross-file chain
@@ -226,9 +257,12 @@ def test_authentication(...): ...
 def test_product_pass_type(...): ...
 ```
 
-This forms one long dependency chain — register → authenticate → product pass types → organization →
-asset type category → asset type → asset → service/audit → health → asset pass — so the container
-pipeline above always has its data ready. Relative marks are more robust than fixed numbers: inserting a
+This forms one long dependency chain, so the container pipeline above always has its data ready:
+
+register → email verification / forgot password → authenticate → product pass types → organization → asset type category → asset type → asset → service/audit → health → asset pass
+
+Verification has to come before authentication, because login now rejects unverified emails.
+`test_register.py::test_register` verifies the **first** user straight away, reading the code from the fake email client. The **second** user stays unverified until `test_verification.py::test_verify_email_code`, and `test_login_before_email_verification` relies on that to assert the 403. `test_reset_password` resets the second user's password *to the same value*, so `second_user_client` can still log in later. Relative marks are more robust than fixed numbers: inserting a
 test in the middle does not require renumbering everything after it.
 
 The chain is also what lets a module be split without disturbing the run: `test_asset_pass.py` was carved
@@ -242,16 +276,48 @@ cases like "without password" or "unauthenticated client") are order-independent
 
 ### Faking external clients
 
-`t2c_backend/tests/fakes/clients/` exists as a package but is currently **empty** — `__init__.py` is a
-zero-byte file and nothing in the suite imports from `tests.fakes`. `pytest-mock` is likewise declared as
-a dependency but `mocker` is not used anywhere in the tests today. The scaffolding is in place for
-swapping third-party integrations with deterministic fakes; the concrete integrations it was built for
-live in proprietary modules outside this repository. Treat this as an extension point, not an active
-mechanism.
+Third-party integrations are replaced with **client fakes**: modules with the same `setup(app)` contract,
+substituted into `t2c_main.initial_clients` before the app is built (see above).
+
+- **`fakes/clients/email_provider.py`** defines an `EmailProvider` with the real client's `send_email(...)`
+  signature. It appends every call (`to`, `template_slug`, `tags`, `attachments`, `metadata`,
+  `idempotency_key`) to `sent_emails` and returns it, without any network access. Because Celery runs
+  eagerly, a request that queues a mail task has written to `sent_emails` by the time the response comes
+  back. Tests assert on it directly, for example the welcome mail check in
+  `test_create_organization_with_location`.
+- **Redis is real, not faked.** The session-scoped `redis_client` fixture is a *sync* `redis.Redis` on the
+  app's `REDIS_URL`. The **autouse** `clear_email_code_keys` fixture deletes, after every test, the
+  code, `:sent`, `:failures` and cooldown keys for both test users and both flows. It builds those names
+  from the key templates exported by `services.user_email_token`. Tests that need to skip the resend
+  cooldown, such as the daily-mail-limit test, delete the cooldown key through `redis_client`.
+
+`pytest-mock` is declared as a dependency, but `mocker` is not used anywhere in the tests today.
 
 ### Helpers
 
-`tests/utils/misc.py` provides a small `Pagination` Pydantic model (`page`, `pagesize`) used by the `create_pagination` fixture to exercise paginated list endpoints.
+`tests/utils/misc.py` provides:
+
+- `Pagination`, a small Pydantic model (`page`, `pagesize`) used by the `create_pagination` fixture to exercise paginated list endpoints.
+- `get_sent_code(client, email)`, which returns the `code` tag of the most recent mail sent to `email`, read from `client.app.clients.email_provider.sent_emails`. If there is none, it raises `AssertionError`. This is how tests get through verification and forgot-password flows without a mailbox.
+
+### Email verification coverage (`test_verification.py`)
+
+The module drives both flows end to end against real Redis, using the second user:
+
+- **Login before verification** returns 403 `EMAIL_NOT_VERIFIED`.
+- **Token validation**: a valid token gives 200, and an unknown one gives 410.
+- **Code generation** by email and by token:
+  - 429 during the resend cooldown.
+  - 404 for an unregistered email.
+  - 422 with neither email nor token.
+  - 409 once the user is verified.
+- **Code verification**: 400 for a wrong code, 410 for an unknown token, 200 on success, and 409 when the same code or token is reused.
+- **Forgot password**:
+  - Code generation, cooldown 429, and 404 for an unknown email.
+  - Wrong code 400, then a valid code returns a `resetToken`.
+  - Exceeding `USER_EMAIL_CODE_MAX_ATTEMPTS` gives 429.
+  - Reset gives 200, a second use of the same token gives 400, a short password gives 422, and a login with the new password succeeds.
+- **Daily limits**: `USER_EMAIL_CODE_MAX_DAILY_FAILURES` wrong codes block the address. Further verifies *and* new code requests then return 429. `USER_EMAIL_CODE_MAX_DAILY_MAILS` sends exhaust the daily quota.
 
 ## Assertion Style
 
@@ -260,7 +326,8 @@ Tests assert on HTTP semantics rather than internal state:
 - **Success:** `assert response.status_code == 200` (or `201` for creates).
 - **Validation errors:** `assert response.status_code == 422` for malformed/missing-field payloads.
 - **Auth:** `assert response.status_code == 401` when calling protected routes with the unauthenticated `client`.
-- **Response shape:** subset checks like `assert {"refresh_token", "access_token"} <= response.json().keys()`.
+- **Response shape:** subset checks like `assert {"refresh_token", "access_token"} <= response.json().keys()`, or `assert "token" in response.json()` for registration.
+- **Error codes and messages:** for domain errors the tests also check the body, e.g. `response.json()["errorCode"] == "EMAIL_NOT_VERIFIED"` or the exact 429 `msg`.
 
 ## Configuration
 
@@ -273,15 +340,15 @@ testpaths = ["t2c_backend/tests"]
 
 [dependency-groups]
 test = [
-    "faker>=40.43.0",
-    "pillow>=12.3.0",
-    "pytest>=9.1.1",
-    "pytest-mock>=3.16.0",
+    "faker>=40.63.0",
+    "pillow>=13.0.0",
+    "pytest>=9.2.0",
+    "pytest-mock>=3.17.0",
     "pytest-order>=1.5.0",
 ]
 ```
 
-The `pythonpath` entries let tests import production modules by their short package names (`from main import app`, `from utils.enums import ...`). `pillow` supports image-upload tests (e.g. `fake.image()` for organization logos).
+The tests import production code by its full package path (`import t2c_backend.main`, `from t2c_backend.utils.enums import ...`). The older short-name imports (`from main import app`, `from utils.enums import ...`) are gone, although `pythonpath` still lists `t2c_backend`. `pillow` supports image-upload tests (e.g. `fake.image()` for organization logos).
 
 ## Running the Tests
 
@@ -291,7 +358,7 @@ pytest                      # runs the full ordered suite against a migrated DB
 pytest t2c_backend/tests/app/endpoints/v1/rest/test_health.py   # a single module
 ```
 
-> **Note:** Because of the shared-container/global-order design, running an isolated subset of ordered tests may fail on missing prerequisite data — the suite is intended to run as a whole. A test database reachable by the app's `Config` must be available for the `alembic upgrade head` migration step.
+> **Note:** Because of the shared-container/global-order design, running an isolated subset of ordered tests may fail on missing prerequisite data — the suite is intended to run as a whole. A test database reachable by the app's `Config` must be available for the `alembic upgrade head` migration step, and so must a Redis server at `REDIS_URL` (`docker compose -f development/docker-compose.yml up -d` starts both).
 
 ## What the suite covers about authorization
 
