@@ -29,18 +29,3 @@ class RoleBase(BaseModel):
             name=role.name,
             permissions=role.permissions,
         )
-
-
-class RoleCreate(BaseModel):
-    name: str
-    permissions: list[str]
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-class PermissionResponse(BaseModel):
-    name: str
-    bit: int
-    value: str
-    requires: list[str]
-    default: bool

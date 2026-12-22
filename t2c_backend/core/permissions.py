@@ -409,13 +409,17 @@ ALL_PERMISSIONS = Permissions(**dict.fromkeys(Permissions.VALID_FLAGS, True)).va
 
 #: Direct requirements of each permission: selecting a key also needs every listed permission
 #: (and, transitively, whatever those require). Permissions without requirements are omitted.
+#: Besides the obvious ones (update/delete need read), a permission also requires whatever the
+#: frontend page for it loads, so that page gets no 403: the asset form (also what opens when an
+#: asset is viewed) loads the location list, the asset type form the typeplate images, the
+#: organization page the location list and the user list the roles (for its role filter).
 PERMISSION_DEPENDENCIES: dict[str, list[str]] = {
     "asset_type_category_create": ["asset_type_category_read"],
     "asset_type_category_update": ["asset_type_category_read"],
     "asset_type_category_delete": ["asset_type_category_read"],
     "asset_type_read": ["asset_type_category_read"],
-    "asset_type_create": ["asset_type_read", "typeplate_read", "typeplate_update"],
-    "asset_type_update": ["asset_type_read"],
+    "asset_type_create": ["asset_type_read", "typeplate_read"],
+    "asset_type_update": ["asset_type_read", "typeplate_read"],
     "asset_type_delete": ["asset_type_read"],
     "typeplate_read": ["asset_type_read"],
     "typeplate_update": ["typeplate_read"],
@@ -424,7 +428,7 @@ PERMISSION_DEPENDENCIES: dict[str, list[str]] = {
     "instruction_manual_create": ["instruction_manual_read"],
     "instruction_manual_update": ["instruction_manual_read"],
     "instruction_manual_delete": ["instruction_manual_read"],
-    "asset_read": ["asset_type_read", "instruction_manual_read", "typeplate_read"],
+    "asset_read": ["asset_type_read", "instruction_manual_read", "typeplate_read", "get_location"],
     "asset_create": ["asset_read"],
     "asset_update": ["asset_read"],
     "asset_delete": ["asset_read"],
@@ -437,10 +441,12 @@ PERMISSION_DEPENDENCIES: dict[str, list[str]] = {
     "audit_update": ["audit_read"],
     "audit_delete": ["audit_read"],
     "list_asset_pass": ["asset_read"],
+    "organization_read": ["get_location"],
     "organization_create": ["organization_read"],
     "organization_update": ["organization_read"],
     "organization_delete": ["organization_read"],
     "update_location": ["get_location"],
+    "user_read": ["get_role"],
     "user_create": ["user_read"],
     "org_user_delete": ["user_read"],
     "create_role": ["get_role"],

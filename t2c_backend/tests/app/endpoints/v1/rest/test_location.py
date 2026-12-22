@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 
 
 @pytest.mark.order(
-    after="test_organization.py::test_create_organization_role_with_unauthenticated_client",
+    after="test_organization.py::test_update_organization_with_unauthenticated_client",
 )
 def test_update_location(authenticated_client: TestClient, location, container):
     response = authenticated_client.put(

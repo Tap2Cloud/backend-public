@@ -193,23 +193,3 @@ def test_update_organization_with_unauthenticated_client(client: TestClient, org
     )
 
     assert response.status_code == 401
-
-
-@pytest.mark.order(after="test_update_organization_with_unauthenticated_client")
-def test_create_organization_role(authenticated_client: TestClient, organization_role):
-    response = authenticated_client.post(
-        "/api/v1/organization/roles",
-        json=organization_role,
-    )
-    assert response.status_code == 200
-
-
-@pytest.mark.order(after="test_create_organization_role")
-def test_create_organization_role_with_unauthenticated_client(
-    client: TestClient, organization_role
-):
-    response = client.post(
-        "/api/v1/organization/roles",
-        json=organization_role,
-    )
-    assert response.status_code == 401
