@@ -1,7 +1,9 @@
 from sqlalchemy import (
     ForeignKey,
     Text,
+    and_,
     func,
+    or_,
     select,
 )
 from sqlalchemy.orm import (
@@ -69,11 +71,21 @@ def add_user_count(organization_model: type[Organization]):
 
 
 def add_role_count(organization_model: type[Organization]) -> None:
+    from t2c_backend.utils.enums import Role as RoleEnum
+
     from .role import Role
 
     organization_model.role_count = column_property(
         select(func.count(Role.id))
-        .where(Role.organization_id == organization_model.id)
+        .where(
+            or_(
+                Role.organization_id == organization_model.id,
+                and_(
+                    Role.organization_id.is_(None),
+                    Role.name.in_([name for name, _ in RoleEnum.organization_roles()]),
+                ),
+            )
+        )
         .correlate(organization_model)
         .scalar_subquery()
     )

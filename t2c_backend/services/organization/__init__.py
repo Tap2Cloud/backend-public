@@ -2,12 +2,10 @@ from fastapi import UploadFile
 from sqlalchemy import func
 from sqlalchemy.orm import joinedload, make_transient_to_detached
 
-from t2c_backend.core.permissions import ALL_PERMISSIONS
 from t2c_backend.core.repository import BaseRepository
 from t2c_backend.models import (
     Location,
     Organization,
-    Role,
     User,
 )
 from t2c_backend.models.organization import add_location_count, add_role_count, add_user_count
@@ -72,17 +70,16 @@ class OrganizationService:
             ),
         )
 
-        roles = {
-            name: Role(name=name, organization_id=organization.id, permissions=ALL_PERMISSIONS)
-            for name, value in RoleEnum.organization_roles()
-        }
-
-        await self.app.services.role_service.repository.save_all(roles.values())
+        owner_role = await self.app.services.role_service.repository.get_one_or_none(
+            name=str(RoleEnum.owner), organization_id=None
+        )
+        if not owner_role:
+            raise NotFoundError(msg="Owner role not found")
 
         location = await self.app.services.location_service.create_location(
             location_data=location_data,
             user=user,
-            role=roles["owner"],
+            role=owner_role,
             organization=organization,
         )
 

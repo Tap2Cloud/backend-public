@@ -448,3 +448,19 @@ PERMISSION_DEPENDENCIES: dict[str, list[str]] = {
 }
 
 DEFAULT_PERMISSIONS = {"user_update", "user_delete", "change_user_password"}
+
+#: What the built-in Admin and Member roles may not do: each gets every other permission, and
+#: Owner gets them all. The three roles are shared by every organization (organization_id null).
+ADMIN_EXCLUDED_PERMISSIONS = {"organization_delete"}
+MEMBER_EXCLUDED_PERMISSIONS = {
+    "organization_create",
+    "organization_read",
+    "organization_update",
+    "organization_delete",
+    "update_location",
+    "user_create",
+    "user_read",
+    "org_user_delete",
+    "get_role",
+    "create_role",
+}

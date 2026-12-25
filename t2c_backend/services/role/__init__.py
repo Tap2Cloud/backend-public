@@ -1,5 +1,8 @@
+from sqlalchemy import and_, or_, select
+
 from t2c_backend.core.repository import BaseRepository
 from t2c_backend.models import Role
+from t2c_backend.utils.enums import Role as RoleEnum
 
 
 class RoleService:
@@ -13,7 +16,21 @@ class RoleService:
         self,
         organization_id: int,
     ):
-        return await self.repository.list(organization_id=organization_id)
+        """The organization's own roles plus the built-in ones every organization shares."""
+        result = await self.repository.execute(
+            select(Role)
+            .where(
+                or_(
+                    Role.organization_id == organization_id,
+                    and_(
+                        Role.organization_id.is_(None),
+                        Role.name.in_([name for name, _ in RoleEnum.organization_roles()]),
+                    ),
+                )
+            )
+            .order_by(Role.id)
+        )
+        return result.scalars().all()
 
 
 def setup(app, session, *args, **kwargs):
