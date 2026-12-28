@@ -10,7 +10,7 @@ from t2c_backend.schemas.v1.user import (
     UserResponse,
 )
 from t2c_backend.services import get_services
-from t2c_backend.utils.enums import Language, UserStatus
+from t2c_backend.utils.enums import Language, SortBy, UserStatus
 from t2c_backend.utils.errors import NotFoundError, UnAuthenticatedError
 from t2c_backend.utils.misc import DictContainer
 
@@ -94,6 +94,7 @@ async def user_profile_update_handler(
 async def organization_users_handler(
     query: str | None = None,
     roles: list[str] = Query(None),
+    sort_by: SortBy | None = SortBy.Latest,
     status: UserStatus | None = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(10, ge=1, le=1000, alias="pageSize"),
@@ -103,6 +104,7 @@ async def organization_users_handler(
     return await services.user_service.organization_user_handler(
         query=query,
         roles=roles,
+        sort_by=sort_by,
         status=status,
         page=page,
         page_size=page_size,
