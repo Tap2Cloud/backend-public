@@ -1,6 +1,6 @@
 from fastapi_pagination.config import Config
 from fastapi_pagination.ext.sqlalchemy import apaginate
-from sqlalchemy import case, func, or_, select, union_all
+from sqlalchemy import asc, case, desc, func, or_, select, union_all
 from sqlalchemy.orm import joinedload
 
 from t2c_backend.core.pagination import CustomParams
@@ -16,7 +16,7 @@ from t2c_backend.models.product_pass_type import ProductPassType
 from t2c_backend.models.user import UserInviteRole
 from t2c_backend.schemas.v1.image import Image
 from t2c_backend.schemas.v1.user import OrganizationUser, OrganizationUsersCustomPage, UserCount
-from t2c_backend.utils.enums import Language, UserStatus
+from t2c_backend.utils.enums import Language, SortBy, UserStatus
 from t2c_backend.utils.errors import (
     AlreadyExistsError,
     BadRequestError,
@@ -220,6 +220,7 @@ class UserService:
         self,
         query: str | None,
         roles: list[str],
+        sort_by: SortBy | None,
         status: UserStatus | None,
         page: int,
         page_size: int,
@@ -306,6 +307,13 @@ class UserService:
             final_query = user_select.filter(
                 *BaseRepository.parse_filters(self._model, is_active=False)
             )
+
+        users = final_query.subquery()
+        sort_order = {
+            SortBy.Latest: desc(users.c.created_at),
+            SortBy.Oldest: asc(users.c.created_at),
+        }
+        final_query = select(users).order_by(sort_order[sort_by])
 
         user_subquery = user_select.subquery()
 
