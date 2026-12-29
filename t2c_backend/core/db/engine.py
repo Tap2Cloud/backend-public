@@ -17,6 +17,8 @@ class Engine:
         host: str,
         port: int,
         echo: bool = True,
+        pool_size: int = 5,
+        max_overflow: int = 5,
     ) -> None:
         self.url = URL.create(
             drivername="postgresql+asyncpg",
@@ -29,12 +31,16 @@ class Engine:
         self.engines = {
             "writer": create_async_engine(
                 self.url,
+                pool_size=pool_size,
+                max_overflow=max_overflow,
                 pool_recycle=3600,
                 echo=echo,
                 echo_pool="debug",
             ),
             "reader": create_async_engine(
                 self.url,
+                pool_size=pool_size,
+                max_overflow=max_overflow,
                 pool_recycle=3600,
                 echo=echo,
                 echo_pool="debug",

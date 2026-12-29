@@ -16,6 +16,8 @@ async def _startup(app) -> None:
         app.config.DATABASE_HOST,
         app.config.DATABASE_PORT,
         echo=app.config.ENVIRONMENT != ENVIRONMENT.PRODUCTION,
+        pool_size=app.config.DATABASE_POOL_SIZE,
+        max_overflow=app.config.DATABASE_MAX_OVERFLOW,
     )
 
 
