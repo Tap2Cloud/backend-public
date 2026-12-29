@@ -17,6 +17,7 @@ from t2c_backend.models.user import UserInviteRole
 from t2c_backend.schemas.v1.image import Image
 from t2c_backend.schemas.v1.user import OrganizationUser, OrganizationUsersCustomPage, UserCount
 from t2c_backend.utils.enums import Language, SortBy, UserStatus
+from t2c_backend.utils.enums import Role as RoleEnum
 from t2c_backend.utils.errors import (
     AlreadyExistsError,
     BadRequestError,
@@ -110,6 +111,20 @@ class UserService:
 
         return user
 
+    async def is_last_owner(self, user_id: int, organization_id: int) -> bool:
+        result = await self.repository.execute(
+            select(UserRole.user_id)
+            .join(Role, Role.id == UserRole.role_id)
+            .join(User, User.id == UserRole.user_id)
+            .join(Location, Location.id == User.location_id)
+            .where(
+                Role.name == str(RoleEnum.owner),
+                Role.organization_id.is_(None),
+                Location.organization_id == organization_id,
+            )
+        )
+        return list(result.scalars().all()) == [user_id]
+
     async def delete_user(self, user_id: int, organization_id: int, cascade_org: bool) -> bool:
         db_user = await self.repository.get_one_or_none(
             id=user_id,
@@ -131,6 +146,8 @@ class UserService:
         )
 
         if other_users_exist:
+            if await self.is_last_owner(user_id, organization_id):
+                raise AlreadyExistsError(msg="Make another user Owner before deleting this one.")
             await self.repository.delete(id=db_user.id)
         elif cascade_org:
             await self.app.services.organization_service.delete_organization(
