@@ -59,23 +59,23 @@ class JWTAPIBearer(BaseJWTAPIBearer, HTTPBearer):
         )
         if credentials:
             if not credentials.scheme == "Bearer":
-                raise UnAuthorizedError("Invalid authentication scheme.")
+                raise UnAuthenticatedError("Invalid authentication scheme.")
             try:
                 token = await self.verify_jwt(credentials.credentials, app=request.app)
 
                 # Check roles if specified
                 if self.roles and not self.check_role(token):
-                    raise UnAuthenticatedError("Insufficient roles.")
+                    raise UnAuthorizedError("Insufficient roles.")
 
                 # Check permissions if specified
                 if self.permissions and not self.check_permission(token):
-                    raise UnAuthenticatedError("Insufficient permissions.")
+                    raise UnAuthorizedError("Insufficient permissions.")
 
                 return token
             except TokenError as e:
-                raise UnAuthorizedError(str(e))
+                raise UnAuthenticatedError(str(e))
         else:
-            raise UnAuthorizedError("Invalid authorization code.")
+            raise UnAuthenticatedError("Invalid authorization code.")
 
 
 class JWTAPIAccessTokenBearer(JWTAPIBearer):

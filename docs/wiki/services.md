@@ -50,7 +50,7 @@ class XService:
 - **`UserService`** (`User`):
   - `get_user_org_location_and_roles()` is **auth-critical**. It outer-joins `User → Location → Organization` and `User → roles`, and returns the org/location ids plus each role's `permissions` bitmask. The bearer merges this into the token on every request.
   - Also `change_password`, `get_user_profile`, `delete_user`, and `organization_user_handler`, a paginated, filterable org-user listing with status counts that aggregates roles and permissions through `jsonb_build_object`.
-  - **`login(email, password)`** raises `UnAuthorizedError` (401) on a bad email or password. Once the password is correct, it raises **`EmailNotVerifiedError` (403 `EMAIL_NOT_VERIFIED`)** if `is_email_verified` is false. The frontend uses that code to send the user to the verification page, via `POST /email-verification/code/generate` with their email.
+  - **`login(email, password)`** raises `UnAuthenticatedError` (401) on a bad email or password. Once the password is correct, it raises **`EmailNotVerifiedError` (403 `EMAIL_NOT_VERIFIED`)** if `is_email_verified` is false. The frontend uses that code to send the user to the verification page, via `POST /email-verification/code/generate` with their email.
   - **`register_user(email, password, first_name, last_name, frontend_url, language=Language.en)`** stores the user with no roles and their `language`, then calls `user_email_token_service.send_verification_code(user, frontend_url)`. A registration therefore always sends a verification code.
   - `update_user_profile(user_id, picture, first_name, last_name, language)` updates the language along with the name and avatar.
   - `mark_email_verified(user)` sets `is_active` and `is_email_verified` to `True`.

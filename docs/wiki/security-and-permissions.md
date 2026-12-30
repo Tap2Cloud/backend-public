@@ -118,7 +118,7 @@ requires `organization_delete`:
 if cascade_org and not {"organization_delete"}.issubset(
     JWTAPIAccessTokenBearer.user_permissions(token)
 ):
-    raise UnAuthenticatedError("Insufficient permissions.")
+    raise UnAuthorizedError("Insufficient permissions.")
 ```
 
 Both `DELETE /user/{cascadeOrg}` and `DELETE /organization/user/{userId}/{cascadeOrg}` use this
@@ -130,15 +130,14 @@ blast radius of an endpoint beyond what its declared flag covers.
 
 | Condition | Exception | HTTP |
 | --- | --- | --- |
-| Missing/malformed `Authorization` header, non-`Bearer` scheme | `UnAuthorizedError("Invalid authorization code." / "Invalid authentication scheme.")` | **401** |
-| Expired, tampered, or wrong-type token (`TokenError` wrapped) | `UnAuthorizedError` | **401** |
-| Authenticated but lacking a required role | `UnAuthenticatedError("Insufficient roles.")` | **403** |
-| Authenticated but lacking a required permission | `UnAuthenticatedError("Insufficient permissions.")` | **403** |
+| Missing/malformed `Authorization` header, non-`Bearer` scheme | `UnAuthenticatedError("Invalid authorization code." / "Invalid authentication scheme.")` | **401** |
+| Expired, tampered, or wrong-type token (`TokenError` wrapped) | `UnAuthenticatedError` | **401** |
+| Authenticated but lacking a required role | `UnAuthorizedError("Insufficient roles.")` | **403** |
+| Authenticated but lacking a required permission | `UnAuthorizedError("Insufficient permissions.")` | **403** |
 | `POST /login` with the right password but an unverified email | `EmailNotVerifiedError("Email is not verified")` (`EMAIL_NOT_VERIFIED`) | **403** |
 
-Note the naming is inverted relative to the HTTP semantics: `UnAuthorizedError` → 401
-(*unauthenticated*), `UnAuthenticatedError` → 403 (*unauthorized*). Both are `ApplicationError`
-subclasses rendered by the central `application_exception_handler`. See [Utilities](utilities.md).
+`UnAuthenticatedError` → 401 (`NOT_AUTHENTICATED`), `UnAuthorizedError` → 403 (`NOT_AUTHORIZED`).
+Both are `ApplicationError` subclasses rendered by the central `application_exception_handler`. See [Utilities](utilities.md).
 
 ### Where permissions are stored
 

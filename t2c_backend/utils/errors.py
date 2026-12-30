@@ -36,12 +36,12 @@ class AlreadyExistsError(ApplicationError):
 
 class UnAuthorizedError(ApplicationError):
     def __init__(self, msg: str) -> None:
-        super().__init__(msg, error_code=ErrorMessageCodes.NOT_AUTHORIZED, status_code=401)
+        super().__init__(msg, error_code=ErrorMessageCodes.NOT_AUTHORIZED, status_code=403)
 
 
 class UnAuthenticatedError(ApplicationError):
     def __init__(self, msg: str) -> None:
-        super().__init__(msg, error_code=ErrorMessageCodes.NOT_AUTHENTICATED, status_code=403)
+        super().__init__(msg, error_code=ErrorMessageCodes.NOT_AUTHENTICATED, status_code=401)
 
 
 class TokenError(ApplicationError):

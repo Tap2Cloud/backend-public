@@ -23,7 +23,7 @@ from t2c_backend.utils.errors import (
     BadRequestError,
     EmailNotVerifiedError,
     NotFoundError,
-    UnAuthorizedError,
+    UnAuthenticatedError,
 )
 
 
@@ -75,7 +75,7 @@ class UserService:
         db_user = await self.repository.get_one_or_none(email=email)
 
         if not db_user:
-            raise UnAuthorizedError(msg="Not authenticated")
+            raise UnAuthenticatedError(msg="Not authenticated")
 
         # Verify the password
         is_valid_password = (
@@ -83,7 +83,7 @@ class UserService:
             == db_user.hashed_password
         )
         if not is_valid_password:
-            raise UnAuthorizedError(msg="Incorrect username or password")
+            raise UnAuthenticatedError(msg="Incorrect username or password")
 
         if not db_user.is_email_verified:
             raise EmailNotVerifiedError(msg="Email is not verified")
@@ -221,7 +221,7 @@ class UserService:
             == db_user.hashed_password
         )
         if not is_valid_password:
-            raise UnAuthorizedError(msg="Incorrect old password")
+            raise UnAuthenticatedError(msg="Incorrect old password")
 
         salt, hashed_password = self.app.services.authentication.generate_encoded_password(
             new_password

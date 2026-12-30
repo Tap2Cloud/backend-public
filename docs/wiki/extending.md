@@ -525,12 +525,12 @@ mind:
   handler with the static helper:
 
   ```python
-  from t2c_backend.utils.errors import UnAuthenticatedError
+  from t2c_backend.utils.errors import UnAuthorizedError
 
   if destructive and not {"organization_delete"}.issubset(
       JWTAPIAccessTokenBearer.user_permissions(token)
   ):
-      raise UnAuthenticatedError("Insufficient permissions.")
+      raise UnAuthorizedError("Insufficient permissions.")
   ```
 
 ### Adding your own permission flags

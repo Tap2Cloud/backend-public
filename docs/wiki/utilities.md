@@ -46,8 +46,8 @@ All enums are `StrEnum`/`IntEnum` and are used pervasively across models, schema
 | Error | Status | Code | `errors` payload |
 | --- | --- | --- | --- |
 | `BadRequestError(msg, errors=None)` | 400 | `BAD_REQUEST` | optional, e.g. `[{"field": "documents", "documents": [...]}]` for repeated filenames |
-| `UnAuthorizedError` | 401 | `NOT_AUTHORIZED` | — |
-| `UnAuthenticatedError` | 403 | `NOT_AUTHENTICATED` | — |
+| `UnAuthenticatedError` | 401 | `NOT_AUTHENTICATED` | — |
+| `UnAuthorizedError` | 403 | `NOT_AUTHORIZED` | — |
 | `EmailNotVerifiedError` | 403 | `EMAIL_NOT_VERIFIED` | — (raised by login for an unverified email) |
 | `NotFoundError` | 404 | `NOT_FOUND` | — |
 | `AlreadyExistsError(msg, errors=None)` | 409 | `ALREADY_EXIST` | optional, e.g. the document names that already exist |
