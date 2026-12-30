@@ -120,7 +120,7 @@ class CustomFastAPI(FastAPI):
             title=self.config.PROJECT_NAME,
             version=self.config.project_meta["version"],
             debug=self.config.ENVIRONMENT != ENVIRONMENT.PRODUCTION,
-            swagger_ui_parameters={"defaultModelsExpandDepth": -1},
+            swagger_ui_parameters={"defaultModelsExpandDepth": -1, "filter": True},
             middleware=get_middleware_stack(self.config),
             lifespan=lifespan,
         )
