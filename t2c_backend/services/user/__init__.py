@@ -136,6 +136,8 @@ class UserService:
         if not db_user:
             raise NotFoundError("User not found")
 
+        await self.repository.lock_values(organization_id=organization_id)
+
         other_users_exist = await self.repository.session.scalar(
             select(
                 select(User.id)
